@@ -1,7 +1,8 @@
-import { CREEP_WAVES, ECONOMY, SIM, STRUCTURES, TIER_UNLOCKS, UNITS } from '../config';
+import { CREEP_WAVES, ECONOMY, MAP, SIM, SPELL_ORDER, SPELLS, STRUCTURES, TIER_UNLOCKS, UNITS, type SpellId } from '../config';
 import { applyHits, buildIndex, edgeDistance, isAlive, nearestEnemyUnit, type EntityIndex, type Hit } from './combat';
 import type { Command } from './commands';
 import { BASE_POSITIONS, lanePath, pathLength, pointAlongPath } from './map';
+import { castSpell, landSpells, spellCost } from './spells';
 import { decideUnit, moveUnit, separateUnits, spawnUnit } from './units';
 import { enemyOf, LANES, SIDES, type GameState, type LaneId, type RefusalReason, type Side, type Structure } from './types';
 
@@ -18,7 +19,13 @@ export function createGame(seed = SIM.seed): GameState {
     nextId: 1,
     units: [],
     structures: [],
-    players: SIDES.map(() => ({ gold: ECONOMY.startGold, income: ECONOMY.startIncome, tier: 1 as const })),
+    spells: [],
+    players: SIDES.map(() => ({
+      gold: ECONOMY.startGold,
+      income: ECONOMY.startIncome,
+      tier: 1 as const,
+      spellReadyTick: Object.fromEntries(SPELL_ORDER.map((id) => [id, 0])) as Record<SpellId, number>,
+    })),
     nextPayoutTick: PAYOUT_TICKS,
     nextWaveTick: Math.round(CREEP_WAVES.firstWaveAt * SIM.tickRate),
     events: [],
@@ -44,7 +51,7 @@ export function createGame(seed = SIM.seed): GameState {
 /**
  * Advances the game by one tick, applying the given commands first.
  * Order: commands, creep wave, units and structures choose attacks, all hits land together,
- * separation, cleanup.
+ * spells land, separation, cleanup.
  */
 export function step(state: GameState, commands: Command[]): void {
   state.events = [];
@@ -66,6 +73,7 @@ export function step(state: GameState, commands: Command[]): void {
     if (s.alive) updateStructure(state, s, index, hits);
   }
   applyHits(state, hits);
+  landSpells(state);
   separateUnits(state.units);
   removeDeadUnits(state);
   checkWinner(state);
@@ -129,6 +137,9 @@ function applyCommand(state: GameState, cmd: Command): void {
       player.tier = cmd.tier;
       state.events.push({ type: 'tierUnlocked', side: cmd.side, tier: cmd.tier });
       break;
+    case 'castSpell':
+      castSpell(state, cmd.side, cmd.spell, cmd.x, cmd.y);
+      break;
   }
 }
 
@@ -151,7 +162,18 @@ export function checkCommand(state: GameState, cmd: Command): RefusalReason | nu
       if (player.gold < unlock.cost) return 'gold';
       return null;
     }
+    case 'castSpell': {
+      if (!Object.hasOwn(SPELLS, cmd.spell) || !isMapCoord(cmd.x) || !isMapCoord(cmd.y)) return 'invalid';
+      if (state.tick < player.spellReadyTick[cmd.spell]) return 'cooldown';
+      if (player.gold < spellCost(state, cmd.spell)) return 'gold';
+      return null;
+    }
   }
+}
+
+/** Spell targets are whole world units inside the map, so every client lands them in the same place. */
+function isMapCoord(v: number): boolean {
+  return Number.isInteger(v) && v >= 0 && v <= MAP.size;
 }
 
 /** Seconds of game time elapsed. */

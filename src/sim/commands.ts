@@ -1,4 +1,4 @@
-import type { Tier, UnitTypeId } from '../config';
+import type { SpellId, Tier, UnitTypeId } from '../config';
 import type { LaneId, Side } from './types';
 
 // Players (human or AI) never change the game state directly. They issue commands, which the
@@ -8,7 +8,9 @@ import type { LaneId, Side } from './types';
 export type Command =
   | { type: 'sendUnit'; side: Side; unit: UnitTypeId; lane: LaneId }
   /** Unlocks the next unit tier. Tiers unlock in order, after a minimum game time, for gold. */
-  | { type: 'unlockTier'; side: Side; tier: Tier };
+  | { type: 'unlockTier'; side: Side; tier: Tier }
+  /** Casts a spell centred on (x, y). Coordinates must be whole numbers inside the map, so every client agrees. */
+  | { type: 'castSpell'; side: Side; spell: SpellId; x: number; y: number };
 
 export interface ScheduledCommand {
   /** The tick at whose start the command is applied. */

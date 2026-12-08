@@ -205,6 +205,46 @@ export const STRUCTURES: {
   ancient: { hp: 3000, radius: 34, damage: 15, attackRange: 140, attackCooldown: 1.2 },
 };
 
+/**
+ * Spells are gold sinks: they cost gold, give no income, and each has its own cooldown per side.
+ * They affect units only, unless the spell says otherwise.
+ */
+export type SpellId = 'lightStrike';
+/** Spell bar order; hotkeys A/S/D/F cast these. */
+export const SPELL_ORDER: readonly SpellId[] = ['lightStrike'];
+
+/** What a spell does when it lands. One variant per kind of effect. */
+export type SpellEffect =
+  /** Damage to enemy units in the radius: flat + a share of each unit's max HP. Ignores armor. */
+  { kind: 'damage'; flat: number; maxHpFraction: number };
+
+export interface SpellStats {
+  name: string;
+  /** One-line description for the HUD. */
+  description: string;
+  /** Area of effect, in world units. */
+  radius: number;
+  /** Seconds between the cast and the effect. The area is shown to both players meanwhile. */
+  delay: number;
+  /** Seconds before the same side can cast this spell again. */
+  cooldown: number;
+  /** Gold cost rises with game time: base + perMinute * whole minutes played, capped at max. */
+  cost: { base: number; perMinute: number; max: number };
+  effect: SpellEffect;
+}
+
+export const SPELLS: Record<SpellId, SpellStats> = {
+  lightStrike: {
+    name: 'Light Strike',
+    description: 'Delayed blast: damages enemy units in the area',
+    radius: 60,
+    delay: 1.25,
+    cooldown: 30,
+    cost: { base: 50, perMinute: 10, max: 150 },
+    effect: { kind: 'damage', flat: 60, maxHpFraction: 0.15 },
+  },
+};
+
 export type AiDifficulty = 'easy' | 'normal' | 'hard';
 
 export interface AiLevel {

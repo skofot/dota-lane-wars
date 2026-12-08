@@ -1,4 +1,4 @@
-import type { Tier, UnitTypeId } from '../config';
+import type { SpellId, Tier, UnitTypeId } from '../config';
 import type { Command } from './commands';
 
 /** 0 = Light (bottom-left), 1 = Dark (top-right). Anything per-player is an array indexed by Side. */
@@ -80,7 +80,11 @@ export type GameEvent =
   | { type: 'tierUnlocked'; side: Side; tier: Tier }
   | { type: 'payout'; side: Side; amount: number }
   | { type: 'creepWave' }
-  | { type: 'bounty'; side: Side; amount: number; x: number; y: number };
+  | { type: 'bounty'; side: Side; amount: number; x: number; y: number }
+  /** A spell was cast; it lands at `landTick`. Both players see it (the pending spell is in the state). */
+  | { type: 'spellCast'; side: Side; spell: SpellId; x: number; y: number; landTick: number }
+  /** A spell landed. `affected` = how many units it hit. */
+  | { type: 'spellLanded'; side: Side; spell: SpellId; x: number; y: number; affected: number };
 
 export type RefusalReason =
   /** Not enough gold. */
@@ -89,6 +93,8 @@ export type RefusalReason =
   | 'locked'
   /** A tier unlock before its minimum game time. */
   | 'tooEarly'
+  /** The spell is still on cooldown for this side. */
+  | 'cooldown'
   /** Malformed or impossible (unknown unit, creeps, a tier already owned). */
   | 'invalid';
 
@@ -97,6 +103,19 @@ export interface PlayerState {
   income: number;
   /** Highest unlocked unit tier. All tiers up to this one can be bought. */
   tier: Tier;
+  /** Per spell: the tick from which this side can cast it again. */
+  spellReadyTick: Record<SpellId, number>;
+}
+
+/** A spell that has been cast and not landed yet. Coordinates are whole world units. */
+export interface PendingSpell {
+  id: number;
+  side: Side;
+  spell: SpellId;
+  x: number;
+  y: number;
+  castTick: number;
+  landTick: number;
 }
 
 export interface GameState {
@@ -106,6 +125,8 @@ export interface GameState {
   nextId: number;
   units: Unit[];
   structures: Structure[];
+  /** Spells cast and waiting to land, oldest first. */
+  spells: PendingSpell[];
   /** Indexed by Side. */
   players: PlayerState[];
   /** Tick at which the next income payout happens (for both sides at once). */

@@ -1,8 +1,21 @@
-import { ECONOMY, TIER_UNLOCKS, TIERS, UNITS, UNITS_BY_TIER, type AiDifficulty, type Tier, type UnitTypeId } from '../config';
+import {
+  ECONOMY,
+  SPELL_ORDER,
+  SPELLS,
+  TIER_UNLOCKS,
+  TIERS,
+  UNITS,
+  UNITS_BY_TIER,
+  type AiDifficulty,
+  type SpellId,
+  type Tier,
+  type UnitTypeId,
+} from '../config';
 import { SIDE_COLORS } from '../render/renderer';
 import { drawUnitShape } from '../render/unitShapes';
 import type { Command } from '../sim/commands';
 import { gameSeconds, secondsToPayout, secondsToWave } from '../sim/sim';
+import { spellCooldownLeft, spellCost } from '../sim/spells';
 import {
   enemyOf,
   LANE_NAMES,
@@ -22,10 +35,14 @@ export interface HudCallbacks {
   onBuy(unit: UnitTypeId): void;
   /** A tier tab was clicked: show that tier if unlocked, otherwise try to unlock it. */
   onTierTab(tier: Tier): void;
+  /** A spell button was clicked: start (or cancel) targeting it. */
+  onSpell(spell: SpellId): void;
 }
 
 const LANE_KEYS = ['Q', 'W', 'E'];
 export const TIER_KEYS: Record<Tier, string> = { 1: 'Z', 2: 'X', 3: 'C' };
+/** Spell hotkeys, in SPELL_ORDER. */
+export const SPELL_KEYS = ['A', 'S', 'D', 'F'];
 
 export class Hud {
   private gold = el('#gold');
@@ -37,6 +54,7 @@ export class Hud {
   private tierTabs = new Map<Tier, HTMLButtonElement>();
   private laneButtons: HTMLButtonElement[] = [];
   private unitCards = new Map<UnitTypeId, HTMLButtonElement>();
+  private spellCards = new Map<SpellId, HTMLButtonElement>();
   /** One container of structure pips per side: [your side, enemy side]. */
   private structurePanels = [el('#structures-you'), el('#structures-enemy')];
   /** Last HTML written per panel, so the DOM is only touched when something changed. */
@@ -89,9 +107,26 @@ export class Hud {
         this.unitCards.set(id, card);
       });
     }
+
+    const spellBox = el('#spells');
+    SPELL_ORDER.forEach((id, i) => {
+      const sp = SPELLS[id];
+      const card = document.createElement('button');
+      card.className = 'spell-card';
+      card.title = `${sp.description}. Radius ${sp.radius}, lands after ${sp.delay}s, cooldown ${sp.cooldown}s. Gives no income.`;
+      card.innerHTML = `
+        <div class="spell-top"><kbd>${SPELL_KEYS[i]}</kbd><span class="spell-name">${sp.name}</span></div>
+        <div class="spell-price"><span class="cost"></span><span class="spell-cd"></span></div>
+        <div class="spell-shade"></div>`;
+      card.addEventListener('click', () => callbacks.onSpell(id));
+      keepFocusOnGame(card);
+      spellBox.append(card);
+      this.spellCards.set(id, card);
+    });
   }
 
-  update(state: GameState, selectedLane: LaneId, shownTier: Tier): void {
+  /** `targeting` is the spell being aimed, if any. */
+  update(state: GameState, selectedLane: LaneId, shownTier: Tier, targeting: SpellId | null): void {
     const me = state.players[this.localSide];
     const now = gameSeconds(state);
     this.clock.textContent = formatTime(now);
@@ -109,6 +144,7 @@ export class Hud {
       card.classList.toggle('disabled', me.gold < UNITS[id].cost);
     }
     for (const [tier, tab] of this.tierTabs) this.updateTierTab(tab, tier, me.tier, me.gold, now, shownTier);
+    for (const [id, card] of this.spellCards) this.updateSpellCard(card, state, id, targeting === id);
 
     this.renderStructures(this.structurePanels[0], state, this.localSide);
     this.renderStructures(this.structurePanels[1], state, enemyOf(this.localSide));
@@ -117,7 +153,12 @@ export class Hud {
   /** Flashes what was refused: the card or tier tab, plus the gold counter if gold was the problem. */
   flashRefused(command: Command, reason: RefusalReason): void {
     if (reason === 'gold') restartAnimation(this.gold.parentElement!, 'flash');
-    const target = command.type === 'sendUnit' ? this.unitCards.get(command.unit) : this.tierTabs.get(command.tier);
+    const target =
+      command.type === 'sendUnit'
+        ? this.unitCards.get(command.unit)
+        : command.type === 'unlockTier'
+          ? this.tierTabs.get(command.tier)
+          : this.spellCards.get(command.spell);
     if (target) restartAnimation(target, 'flash');
   }
 
@@ -147,6 +188,18 @@ export class Hud {
       : `Unlock Tier ${tier}: ${cost} gold, from ${formatTime(availableAtSeconds)}` +
         (tier > 1 ? `, after Tier ${tier - 1}` : '') +
         '. Unlocking gives no income.';
+  }
+
+  /** Cost (which rises over time), a shade that drains as the cooldown runs out, and the seconds left. */
+  private updateSpellCard(card: HTMLButtonElement, state: GameState, id: SpellId, aiming: boolean): void {
+    const cost = spellCost(state, id);
+    const left = spellCooldownLeft(state, this.localSide, id);
+    setText(card.querySelector('.cost')!, `${cost}g`);
+    setText(card.querySelector('.spell-cd')!, left > 0 ? `${Math.ceil(left)}s` : 'Ready');
+    (card.querySelector('.spell-shade') as HTMLElement).style.height = `${(left / SPELLS[id].cooldown) * 100}%`;
+    card.classList.toggle('aiming', aiming);
+    card.classList.toggle('cooling', left > 0);
+    card.classList.toggle('disabled', state.players[this.localSide].gold < cost);
   }
 
   /** Pulses the gold counter when income is paid out. */
@@ -193,6 +246,11 @@ function drawIcon(canvas: HTMLCanvasElement, type: UnitTypeId): void {
 function formatTime(seconds: number): string {
   const s = Math.floor(seconds);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** Only touches the DOM when the text actually changes. */
+function setText(node: Element, text: string): void {
+  if (node.textContent !== text) node.textContent = text;
 }
 
 function restartAnimation(node: HTMLElement, className: string): void {

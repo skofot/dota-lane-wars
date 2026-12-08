@@ -252,9 +252,86 @@ button {
   border-top: 1px solid var(--border);
 }
 
+#actions {
+  display: flex;
+  gap: 18px;
+  align-items: stretch;
+}
+
 #units {
   display: flex;
   gap: 10px;
+}
+
+/* Spell bar, right of the units. */
+#spells {
+  display: flex;
+  gap: 8px;
+  padding-left: 18px;
+  border-left: 1px solid #2c2c34;
+}
+
+.spell-card {
+  position: relative;
+  overflow: hidden;
+  width: 118px;
+  padding: 7px 10px;
+  text-align: left;
+  background: #161a24;
+  border: 1px solid #34405a;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.spell-card:hover {
+  border-color: #ffe27a;
+}
+
+.spell-card.disabled {
+  opacity: 0.45;
+}
+
+/* Being aimed: the next map click casts it. */
+.spell-card.aiming {
+  border-color: #ffe27a;
+  box-shadow: 0 0 0 1px #ffe27a, 0 0 12px rgba(255, 226, 122, 0.45);
+}
+
+.spell-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.spell-name {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.spell-price {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+.spell-price .cost {
+  color: var(--gold);
+  font-weight: 700;
+}
+
+.spell-cd {
+  color: #9fb4d8;
+}
+
+/* Dark shade over the card that shrinks as the cooldown runs out. */
+.spell-shade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  background: rgba(0, 0, 0, 0.55);
+  pointer-events: none;
 }
 
 .unit-card {

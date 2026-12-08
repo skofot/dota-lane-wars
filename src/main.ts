@@ -1,8 +1,8 @@
 import './style.css';
-import { AI, TIERS, UNITS_BY_TIER, type AiDifficulty, type Tier, type UnitTypeId } from './config';
+import { AI, MAP, SPELL_ORDER, TIERS, UNITS_BY_TIER, type AiDifficulty, type SpellId, type Tier, type UnitTypeId } from './config';
 import { AiPlayer } from './ai/ai';
 import { CommandQueue } from './sim/commands';
-import { createGame, DT, step } from './sim/sim';
+import { checkCommand, createGame, DT, step } from './sim/sim';
 import { enemyOf, SIDE_NAMES, type LaneId, type Side } from './sim/types';
 import { Renderer } from './render/renderer';
 import { Hud } from './ui/hud';
@@ -29,6 +29,10 @@ let state = createGame(newSeed());
 let selectedLane: LaneId = 1;
 /** Which tier's units the unit bar shows (and hotkeys 1-4 buy from). Always an unlocked tier. */
 let shownTier: Tier = 1;
+/** The spell being aimed (the next left-click on the map casts it), or null. */
+let aiming: SpellId | null = null;
+/** Last mouse position over the map, in world coordinates (null when the mouse is off the map). */
+let mouseWorld: { x: number; y: number } | null = null;
 
 /** Difficulty from the URL (?ai=easy|normal|hard), else the default in config. */
 const difficulty: AiDifficulty = (() => {
@@ -41,6 +45,7 @@ const hud = new Hud(LOCAL_SIDE, difficulty, {
   onSelectLane: (lane) => (selectedLane = lane),
   onBuy: (unit) => sendUnit(LOCAL_SIDE, unit),
   onTierTab: (tier) => selectTier(tier),
+  onSpell: (spell) => toggleAim(spell),
 });
 
 // The map fills whatever space the HUD bars leave.
@@ -63,12 +68,39 @@ function cycleTier(): void {
   shownTier = shownTier >= owned ? 1 : ((shownTier + 1) as Tier);
 }
 
+/**
+ * Starts aiming a spell, or stops if it's already being aimed. If the spell couldn't be cast anyway
+ * (cooldown, gold), it flashes instead: the same check the sim will run, with a placeholder target.
+ */
+function toggleAim(spell: SpellId): void {
+  if (state.winner !== null) return;
+  if (aiming === spell) {
+    aiming = null;
+    return;
+  }
+  const refusal = checkCommand(state, { type: 'castSpell', side: LOCAL_SIDE, spell, x: 0, y: 0 });
+  if (refusal) {
+    hud.flashRefused({ type: 'castSpell', side: LOCAL_SIDE, spell, x: 0, y: 0 }, refusal);
+    return;
+  }
+  aiming = spell;
+}
+
+/** Casts the aimed spell at a world point. Targets are rounded to whole units inside the map. */
+function castAimed(world: { x: number; y: number }): void {
+  if (!aiming || state.winner !== null) return;
+  const clamp = (v: number) => Math.min(MAP.size, Math.max(0, Math.round(v)));
+  commands.schedule(state.tick, { type: 'castSpell', side: LOCAL_SIDE, spell: aiming, x: clamp(world.x), y: clamp(world.y) });
+  aiming = null;
+}
+
 // --- Input -----------------------------------------------------------------
 
 const LANE_KEYS: Record<string, LaneId> = { KeyQ: 0, KeyW: 1, KeyE: 2 };
 /** Hotkeys 1-4 pick a role; the unit bought is that role in the tier on show. */
 const ROLE_KEYS: Record<string, number> = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3 };
 const TIER_KEYS: Record<string, Tier> = Object.fromEntries(TIERS.map((t) => [`Key${'ZXC'[t - 1]}`, t]));
+const SPELL_KEYS: Record<string, SpellId> = Object.fromEntries(SPELL_ORDER.map((id, i) => [`Key${'ASDF'[i]}`, id]));
 
 window.addEventListener('keydown', (e) => {
   if (state.winner !== null) {
@@ -81,11 +113,24 @@ window.addEventListener('keydown', (e) => {
     sendUnit(LOCAL_SIDE, UNITS_BY_TIER[shownTier][ROLE_KEYS[e.code]]);
   } else if (e.code in TIER_KEYS) {
     selectTier(TIER_KEYS[e.code]);
+  } else if (e.code in SPELL_KEYS) {
+    toggleAim(SPELL_KEYS[e.code]);
+  } else if (e.code === 'Escape') {
+    aiming = null;
   } else if (e.code === 'Tab') {
     e.preventDefault(); // otherwise the browser moves keyboard focus
     cycleTier();
   }
 });
+
+canvas.addEventListener('mousemove', (e) => (mouseWorld = renderer.screenToWorld(e.clientX, e.clientY)));
+canvas.addEventListener('mouseleave', () => (mouseWorld = null));
+canvas.addEventListener('mousedown', (e) => {
+  if (e.button === 0) castAimed(renderer.screenToWorld(e.clientX, e.clientY));
+  else if (e.button === 2) aiming = null;
+});
+// Right-click cancels aiming; never show the browser menu over the map.
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // --- Game over ---------------------------------------------------------------
 
@@ -101,6 +146,7 @@ function restart(): void {
   state = createGame(newSeed());
   commands = new CommandQueue();
   shownTier = 1;
+  aiming = null;
   ai = new AiPlayer(enemyOf(LOCAL_SIDE), difficulty, newSeed());
   renderer.clearEffects();
   gameOver.hidden = true;
@@ -132,8 +178,11 @@ function frame(now: number): void {
   }
   if (ticks === MAX_TICKS_PER_FRAME) accumulator = 0;
 
-  renderer.render(state, { alpha: accumulator / DT, localSide: LOCAL_SIDE, selectedLane });
-  hud.update(state, selectedLane, shownTier);
+  if (aiming) canvas.style.cursor = 'crosshair';
+  else canvas.style.cursor = '';
+  const aim = aiming && mouseWorld ? { spell: aiming, ...mouseWorld } : null;
+  renderer.render(state, { alpha: accumulator / DT, localSide: LOCAL_SIDE, selectedLane, aim });
+  hud.update(state, selectedLane, shownTier, aiming);
   requestAnimationFrame(frame);
 }
 

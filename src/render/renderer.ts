@@ -1,8 +1,8 @@
-import { MAP } from '../config';
+import { MAP, SPELLS, type SpellId } from '../config';
 import { drawUnitShape, polygon } from './unitShapes';
 import { isVulnerable } from '../sim/combat';
 import { BASE_POSITIONS, LANE_PATHS } from '../sim/map';
-import { LANES, type GameEvent, type GameState, type LaneId, type Side, type Structure, type Unit } from '../sim/types';
+import { LANES, type GameEvent, type GameState, type LaneId, type PendingSpell, type Side, type Structure, type Unit } from '../sim/types';
 
 // Draws the game state. Reads the state, never changes it.
 
@@ -10,6 +10,11 @@ export const SIDE_COLORS = [
   { main: '#4fd16b', dark: '#1f5a2c', creep: '#2f8a45', glow: 'rgba(79, 209, 107, 0.35)' }, // Light
   { main: '#e0483e', dark: '#6a1f1a', creep: '#93322b', glow: 'rgba(224, 72, 62, 0.35)' }, // Dark
 ] as const;
+
+/** Each spell's own colour, used for its telegraph, aiming circle and impact. */
+const SPELL_COLORS: Record<SpellId, string> = {
+  lightStrike: '#ffe27a',
+};
 
 /** Units are drawn this much larger than their collision radius, so they read at map scale. */
 const UNIT_DRAW_SCALE = 1.35;
@@ -21,6 +26,8 @@ export interface RenderOptions {
   /** The human player's side and selected lane, highlighted on the map. */
   localSide: Side;
   selectedLane: LaneId;
+  /** The spell being aimed and the world point under the cursor, or null when not aiming. */
+  aim: { spell: SpellId; x: number; y: number } | null;
 }
 
 export class Renderer {
@@ -67,8 +74,12 @@ export class Renderer {
 
     this.drawSelectedLane(opts.localSide, opts.selectedLane);
     for (const s of state.structures) this.drawStructure(s, isVulnerable(state, s));
+    // Spell areas lie on the ground under the units; their rim is drawn over them so it stays readable.
+    for (const sp of state.spells) this.drawPendingSpell(sp, state.tick + opts.alpha, 'ground');
     for (const u of state.units) this.drawUnit(u, opts.alpha);
+    for (const sp of state.spells) this.drawPendingSpell(sp, state.tick + opts.alpha, 'rim');
     this.drawEffects(performance.now());
+    if (opts.aim) this.drawAim(opts.aim, opts.localSide);
     for (const s of state.structures) {
       if (s.alive) this.drawHealthBar(s.x, s.y - s.radius - 8, s.radius * 2, s.hp, s.maxHp, s.side);
     }
@@ -88,6 +99,8 @@ export class Renderer {
       } else if (e.type === 'death') {
         const big = e.kind !== 'unit';
         this.effects.push({ kind: 'death', side: e.side, x: e.x, y: e.y, big, start: now, duration: big ? 900 : 380 });
+      } else if (e.type === 'spellLanded') {
+        this.effects.push({ kind: 'spell', side: e.side, spell: e.spell, x: e.x, y: e.y, start: now, duration: 550 });
       } else if (e.type === 'bounty' && e.side === localSide) {
         this.effects.push({ kind: 'gold', side: e.side, x: e.x, y: e.y, amount: e.amount, start: now, duration: 900 });
       }
@@ -96,6 +109,16 @@ export class Renderer {
 
   clearEffects(): void {
     this.effects = [];
+  }
+
+  /** Converts a mouse position (client pixels) to world coordinates. */
+  screenToWorld(clientX: number, clientY: number): { x: number; y: number } {
+    const rect = this.canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    return {
+      x: ((clientX - rect.left) * dpr - this.offsetX) / this.scale,
+      y: ((clientY - rect.top) * dpr - this.offsetY) / this.scale,
+    };
   }
 
   /** Static parts of the map (ground, river, lanes, bases), drawn once to an offscreen canvas. */
@@ -259,6 +282,66 @@ export class Renderer {
     });
   }
 
+  /**
+   * A cast spell waiting to land, seen by both players: a tinted area in the caster's colour that fills
+   * up from the centre as the moment of impact approaches, and a rotating dashed rim in the spell's colour.
+   */
+  private drawPendingSpell(sp: PendingSpell, now: number, layer: 'ground' | 'rim'): void {
+    const { ctx } = this;
+    const r = SPELLS[sp.spell].radius;
+    const progress = Math.min(1, Math.max(0, (now - sp.castTick) / (sp.landTick - sp.castTick)));
+    const color = SPELL_COLORS[sp.spell];
+
+    if (layer === 'ground') {
+      ctx.fillStyle = SIDE_COLORS[sp.side].glow;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 0.3;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, r * progress, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      return;
+    }
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([10, 7]);
+    ctx.lineDashOffset = -performance.now() / 30;
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** The area under the cursor while aiming a spell. */
+  private drawAim(aim: { spell: SpellId; x: number; y: number }, side: Side): void {
+    const { ctx } = this;
+    const r = SPELLS[aim.spell].radius;
+    const color = SPELL_COLORS[aim.spell];
+    ctx.save();
+    ctx.globalAlpha = 0.18;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(aim.x, aim.y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    // Small crosshair in the side colour.
+    ctx.strokeStyle = SIDE_COLORS[side].main;
+    ctx.beginPath();
+    ctx.moveTo(aim.x - 6, aim.y);
+    ctx.lineTo(aim.x + 6, aim.y);
+    ctx.moveTo(aim.x, aim.y - 6);
+    ctx.lineTo(aim.x, aim.y + 6);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   private drawEffects(now: number): void {
     const { ctx } = this;
     this.effects = this.effects.filter((fx) => now - fx.start < fx.duration);
@@ -291,6 +374,21 @@ export class Renderer {
         ctx.beginPath();
         ctx.arc(fx.toX, fx.toY, 5 + t * 5, 0, Math.PI * 2);
         ctx.fill();
+        ctx.globalAlpha = 1;
+      } else if (fx.kind === 'spell') {
+        // Impact: a bright flash filling the area, then a ring bursting outward.
+        const r = SPELLS[fx.spell].radius;
+        ctx.globalAlpha = 0.55 * (1 - t);
+        ctx.fillStyle = SPELL_COLORS[fx.spell];
+        ctx.beginPath();
+        ctx.arc(fx.x, fx.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1 - t;
+        ctx.strokeStyle = '#fff6d8';
+        ctx.lineWidth = 4 * (1 - t) + 1;
+        ctx.beginPath();
+        ctx.arc(fx.x, fx.y, r * (1 + t * 0.35), 0, Math.PI * 2);
+        ctx.stroke();
         ctx.globalAlpha = 1;
       } else if (fx.kind === 'gold') {
         // "+4" floating up and fading out.
@@ -339,7 +437,8 @@ type Effect =
   | (EffectTiming & { kind: 'shot'; side: Side; fromX: number; fromY: number; toX: number; toY: number })
   | (EffectTiming & { kind: 'hit'; side: Side; fromX: number; fromY: number; toX: number; toY: number })
   | (EffectTiming & { kind: 'death'; side: Side; x: number; y: number; big: boolean })
-  | (EffectTiming & { kind: 'gold'; side: Side; x: number; y: number; amount: number });
+  | (EffectTiming & { kind: 'gold'; side: Side; x: number; y: number; amount: number })
+  | (EffectTiming & { kind: 'spell'; side: Side; spell: SpellId; x: number; y: number });
 
 /** Direction a unit is moving in; units standing still face the enemy base. */
 function heading(u: Unit): number {
