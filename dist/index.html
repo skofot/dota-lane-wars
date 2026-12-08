@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lane Wars</title>
+    <script type="module" crossorigin src="./assets/index-D0g6YaGg.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-B8SyPMCt.css">
+  </head>
+  <body>
+    <header id="top-bar">
+      <div id="economy">
+        <div class="gold-box">
+          <span class="coin"></span><span id="gold">0</span>
+        </div>
+        <div class="income-box">
+          <div><span class="label">Income</span> <span id="income">+0</span></div>
+          <div class="payout">
+            <div class="payout-track"><div id="payout-bar"></div></div>
+            <span id="payout-text">10s</span>
+          </div>
+          <div class="wave"><span class="label">Creeps in</span> <span id="wave-text">0s</span> · <span class="label">Time</span> <span id="clock">0:00</span></div>
+        </div>
+      </div>
+
+      <div id="enemy-hero" title="The enemy's hero"></div>
+
+      <div id="lane-picker">
+        <span class="label">Send to</span>
+        <div id="lanes"></div>
+      </div>
+
+      <div id="structures">
+        <div class="structures-side you">
+          <span class="label">You</span>
+          <div id="structures-you"></div>
+        </div>
+        <div class="structures-side enemy">
+          <span class="label">Enemy · AI <span id="difficulty"></span></span>
+          <div id="structures-enemy"></div>
+        </div>
+      </div>
+    </header>
+
+    <main id="stage"><canvas id="game"></canvas></main>
+
+    <footer id="bottom-bar">
+      <div id="tier-tabs"></div>
+      <div id="actions">
+        <div id="hero-panel"></div>
+        <div id="units"></div>
+        <div id="spells"></div>
+      </div>
+      <div class="hint"><kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> or <kbd>Tab</kbd> switch tier · click a locked tier to unlock it · <kbd>H</kbd> summon hero · <kbd>A</kbd>–<kbd>F</kbd> aim a spell, click to cast, right-click or <kbd>Esc</kbd> to cancel</div>
+    </footer>
+
+    <div id="hero-pick" hidden>
+      <div class="panel">
+        <h1>Choose your hero</h1>
+        <div class="difficulty-row"><span class="label">AI difficulty</span><div id="hero-pick-difficulty"></div></div>
+        <p class="hero-pick-hint">Your hero fights on a lane like a unit, levels up from nearby kills and respawns when it dies. Passive from level 1, ability from level 3, ultimate from level 6.</p>
+        <div id="hero-pick-cards"></div>
+      </div>
+    </div>
+
+    <div id="game-over" hidden>
+      <div class="panel">
+        <h1 id="game-over-title"></h1>
+        <p id="game-over-text"></p>
+        <button id="restart">Play again</button>
+      </div>
+    </div>
+  </body>
+</html>
