@@ -1,0 +1,53 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #07080b;
+  color: #d8d2c4;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+
+#game {
+  display: block;
+}
+
+#hud {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  padding: 10px 14px;
+  background: rgba(10, 10, 14, 0.85);
+  border: 1px solid #3a3024;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 1.6;
+  pointer-events: none;
+}
+
+#hud .lane {
+  font-size: 18px;
+  font-weight: 600;
+  color: #4fd16b;
+}
+
+#hud kbd {
+  display: inline-block;
+  min-width: 1.4em;
+  padding: 0 4px;
+  border: 1px solid #555;
+  border-radius: 3px;
+  background: #1a1a20;
+  font-family: inherit;
+  font-size: 12px;
+  text-align: center;
+}
+
+#hud .hint {
+  color: #8a8478;
+  font-size: 12px;
+}
