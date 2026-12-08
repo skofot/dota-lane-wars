@@ -294,7 +294,7 @@ export const SPELLS: Record<SpellId, SpellStats> = {
 // normal unit AI, levels up from kills near it, and keeps its level when it dies and respawns.
 // All numbers are rough placeholders for now.
 
-/** Strength -> max HP and HP regen. Agility -> attack speed and armor. Intelligence -> abilities (later). */
+/** Strength -> max HP and HP regen. Agility -> attack speed and armor. Intelligence -> ability power and cooldowns. */
 export type Attribute = 'str' | 'agi' | 'int';
 export const ATTRIBUTE_NAMES: Record<Attribute, string> = { str: 'Strength', agi: 'Agility', int: 'Intelligence' };
 
@@ -306,6 +306,38 @@ export interface HeroAbilityInfo {
   name: string;
   description: string;
 }
+
+/** Passives work on every attack the hero makes. Their extra hits are attack damage, so armor applies. */
+export type HeroPassive = HeroAbilityInfo &
+  (
+    /** Hits enemy units within `radius` of the target for `fraction` of the attack's damage. */
+    | { kind: 'cleave'; fraction: number; radius: number }
+    /** `chance` (0..1) per attack to deal `multiplier` x damage. */
+    | { kind: 'crit'; chance: number; multiplier: number }
+    /** The attack also hits the nearest other enemy unit within `range` of the target, for `fraction` of the damage. */
+    | { kind: 'bounce'; fraction: number; range: number }
+  );
+
+/**
+ * Actives are cast automatically when their rule is met: at least `minTargets` enemy units in the
+ * area, or the enemy hero in it if `castOnHero`. Damage ignores armor and grows with intelligence;
+ * intelligence also shortens `cooldown` (see HERO_RULES.attributeEffects).
+ */
+export type HeroActive = HeroAbilityInfo & {
+  cooldown: number;
+  minTargets: number;
+  castOnHero: boolean;
+} & (
+    /** Damages and stuns enemy units within `radius` of the hero. */
+    | { kind: 'slam'; radius: number; damage: number; stunSeconds: number }
+    /** Damages enemy units in a cone toward the hero's target: `range` long, `angle` degrees wide. */
+    | { kind: 'cone'; range: number; angle: number; damage: number }
+    /**
+     * Lightning from the hero's target to the nearest enemy unit within `jumpRange` not hit yet, and so on:
+     * up to `targets` units. Each jump does `falloff` x the previous jump's damage.
+     */
+    | { kind: 'chain'; targets: number; jumpRange: number; damage: number; falloff: number }
+  );
 
 export interface HeroStats {
   name: string;
@@ -327,8 +359,8 @@ export interface HeroStats {
   radius: number;
   /** Value at level 1 and gain per level. */
   attributes: Record<Attribute, { base: number; perLevel: number }>;
-  /** Passive from level 1, active from level 3, ultimate from level 6. Text only until abilities exist. */
-  abilities: { passive: HeroAbilityInfo; active: HeroAbilityInfo; ultimate: HeroAbilityInfo };
+  /** Passive from level 1, active from level 3 (see HERO_RULES.activeLevel), ultimate from level 6. */
+  abilities: { passive: HeroPassive; active: HeroActive; ultimate: HeroAbilityInfo };
 }
 
 export const HEROES: Record<HeroId, HeroStats> = {
@@ -341,8 +373,14 @@ export const HEROES: Record<HeroId, HeroStats> = {
     baseAttackCooldown: 1.6, attackRange: 20, moveSpeed: 44, radius: 14,
     attributes: { str: { base: 24, perLevel: 3 }, agi: { base: 14, perLevel: 1.5 }, int: { base: 14, perLevel: 1.2 } },
     abilities: {
-      passive: { name: 'Sweeping Blows', description: 'Part of each hit also strikes enemies around the target.' },
-      active: { name: 'Quake Slam', description: 'Slams the ground, stunning nearby enemies.' },
+      passive: {
+        name: 'Sweeping Blows', description: 'Part of each hit also strikes enemies around the target.',
+        kind: 'cleave', fraction: 0.45, radius: 50,
+      },
+      active: {
+        name: 'Quake Slam', description: 'Slams the ground, stunning nearby enemies.',
+        kind: 'slam', radius: 75, damage: 50, stunSeconds: 1.5, cooldown: 14, minTargets: 3, castOnHero: true,
+      },
       ultimate: { name: 'Hellfire Fury', description: 'Takes less damage and attacks faster for a few seconds.' },
     },
   },
@@ -355,8 +393,14 @@ export const HEROES: Record<HeroId, HeroStats> = {
     baseAttackCooldown: 1.1, attackRange: 110, moveSpeed: 46, radius: 11,
     attributes: { str: { base: 16, perLevel: 1.8 }, agi: { base: 24, perLevel: 3 }, int: { base: 14, perLevel: 1.4 } },
     abilities: {
-      passive: { name: 'Keen Eye', description: 'Each shot has a chance to deal critical damage.' },
-      active: { name: 'Arrow Fan', description: 'Looses arrows that hit every enemy in a cone ahead.' },
+      passive: {
+        name: 'Keen Eye', description: 'Each shot has a chance to deal critical damage.',
+        kind: 'crit', chance: 0.2, multiplier: 2,
+      },
+      active: {
+        name: 'Arrow Fan', description: 'Looses arrows that hit every enemy in a cone ahead.',
+        kind: 'cone', range: 170, angle: 50, damage: 70, cooldown: 10, minTargets: 3, castOnHero: true,
+      },
       ultimate: { name: 'Hail of Arrows', description: 'Attacks much faster for a few seconds.' },
     },
   },
@@ -369,15 +413,28 @@ export const HEROES: Record<HeroId, HeroStats> = {
     baseAttackCooldown: 1.3, attackRange: 100, moveSpeed: 44, radius: 11,
     attributes: { str: { base: 17, perLevel: 1.8 }, agi: { base: 14, perLevel: 1.4 }, int: { base: 25, perLevel: 3.2 } },
     abilities: {
-      passive: { name: 'Arcing Bolts', description: 'Attacks jump to one more enemy nearby.' },
-      active: { name: 'Storm Chain', description: 'Lightning that leaps between several enemies.' },
+      passive: {
+        name: 'Arcing Bolts', description: 'Attacks jump to one more enemy nearby.',
+        kind: 'bounce', fraction: 0.6, range: 90,
+      },
+      active: {
+        name: 'Storm Chain', description: 'Lightning that leaps between several enemies.',
+        kind: 'chain', targets: 5, jumpRange: 110, damage: 90, falloff: 0.85, cooldown: 9, minTargets: 2, castOnHero: true,
+      },
       ultimate: { name: 'Skyfall', description: 'Calls down a large, telegraphed strike after a delay.' },
     },
   },
 };
 
+/** True for a hero's unit type (a unit's `type` is its hero id for heroes). */
+export function isHeroType(type: string): type is HeroId {
+  return Object.hasOwn(HEROES, type);
+}
+
 export const HERO_RULES = {
   maxLevel: 10,
+  /** Level at which the active ability unlocks. */
+  activeLevel: 3,
   /** Total XP needed to reach each level, indexed by level (index 0 unused, level 1 = 0 XP). */
   xpToReach: [0, 0, 200, 500, 900, 1400, 2000, 2700, 3500, 4400, 5400],
   /** A hero gains XP when an enemy dies within this distance of it, whoever got the kill. */
@@ -401,6 +458,11 @@ export const HERO_RULES = {
     armorPerAgi: 0.15,
     /** Attack damage per point of the hero's primary attribute. */
     damagePerPrimary: 1,
+    /** Ability damage +1% per point of intelligence. */
+    abilityPowerPerInt: 0.01,
+    /** Ability cooldowns -0.5% per point of intelligence, at most maxCooldownReduction. */
+    cooldownReductionPerInt: 0.005,
+    maxCooldownReduction: 0.4,
   },
 };
 

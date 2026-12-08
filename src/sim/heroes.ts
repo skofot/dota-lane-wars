@@ -1,6 +1,6 @@
-import { HERO_RULES, HEROES, SIM, type Attribute, type HeroId } from '../config';
+import { HERO_RULES, HEROES, isHeroType, SIM, type Attribute, type HeroId } from '../config';
 import { length } from './math';
-import { isHeroType, spawnAt } from './units';
+import { spawnAt } from './units';
 import type { CombatStats, GameState, HeroState, LaneId, Side, Unit } from './types';
 
 // Heroes: one per player, summoned onto a lane, fighting with the normal unit AI.
@@ -97,6 +97,18 @@ function levelUp(state: GameState, side: Side, hero: HeroState, unit: Unit): voi
   unit.maxHp = maxHp;
   unit.stats = stats;
   state.events.push({ type: 'heroLevelUp', side, level: hero.level, x: unit.x, y: unit.y });
+}
+
+/** Ability damage multiplier from intelligence (1 = no bonus). */
+export function abilityPower(hero: HeroState): number {
+  return 1 + heroAttributes(hero.id, hero.level).int * HERO_RULES.attributeEffects.abilityPowerPerInt;
+}
+
+/** An ability cooldown in ticks, shortened by intelligence (capped). */
+export function abilityCooldownTicks(hero: HeroState, seconds: number): number {
+  const fx = HERO_RULES.attributeEffects;
+  const reduction = Math.min(fx.maxCooldownReduction, heroAttributes(hero.id, hero.level).int * fx.cooldownReductionPerInt);
+  return Math.round(seconds * (1 - reduction) * SIM.tickRate);
 }
 
 /** XP progress within the current level, 0..1 (1 at max level). For the HUD. */

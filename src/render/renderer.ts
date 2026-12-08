@@ -1,9 +1,9 @@
-import { MAP, SIM, SPELLS, type SpellId } from '../config';
+import { HEROES, MAP, SIM, SPELLS, type HeroId, type SpellId } from '../config';
 import { drawUnitShape, polygon } from './unitShapes';
 import { isVulnerable } from '../sim/combat';
 import { isHeroType } from '../sim/heroes';
 import { BASE_POSITIONS, LANE_PATHS } from '../sim/map';
-import { LANES, type GameEvent, type GameState, type ActiveSpell, type LaneId, type Side, type Structure, type Unit } from '../sim/types';
+import { LANES, type GameEvent, type GameState, type ActiveSpell, type LaneId, type Side, type Vec, type Structure, type Unit } from '../sim/types';
 
 // Draws the game state. Reads the state, never changes it.
 
@@ -20,8 +20,16 @@ const SPELL_COLORS: Record<SpellId, string> = {
   battleRage: '#ff8a3d',
 };
 
-/** Buff rings around units are coloured by where the buff came from. */
-function buffColor(source: string): string {
+/** Colour of each hero's active ability effect. */
+const HERO_ACTIVE_COLORS: Record<HeroId, string> = {
+  gorran: '#ffa24d',
+  vessa: '#c8ff8a',
+  thundershade: '#9fd0ff',
+};
+
+/** Buff rings around units are coloured by where the buff came from; stuns are always yellow. */
+function buffColor(source: string, stun: boolean): string {
+  if (stun) return '#fff27a';
   return source in SPELL_COLORS ? SPELL_COLORS[source as SpellId] : '#ffffff';
 }
 
@@ -112,6 +120,12 @@ export class Renderer {
     for (const e of events) {
       if (e.type === 'attack') {
         this.effects.push(e.ranged ? { ...e, kind: 'shot', start: now, duration: 180 } : { ...e, kind: 'hit', start: now, duration: 140 });
+        if (e.crit) this.effects.push({ kind: 'crit', side: e.side, x: e.toX, y: e.toY, start: now, duration: 700 });
+      } else if (e.type === 'heroAbility') {
+        this.effects.push({
+          kind: 'heroActive', side: e.side, hero: e.hero, x: e.x, y: e.y, dirX: e.dirX, dirY: e.dirY,
+          points: e.points, jitter: e.points.map(() => (Math.random() - 0.5) * 16), start: now, duration: 500,
+        });
       } else if (e.type === 'death') {
         const big = e.kind !== 'unit';
         this.effects.push({ kind: 'death', side: e.side, x: e.x, y: e.y, big, start: now, duration: big ? 900 : 380 });
@@ -438,7 +452,7 @@ export class Renderer {
     const r = u.radius * UNIT_DRAW_SCALE;
     ctx.lineWidth = 2;
     u.buffs.forEach((b, i) => {
-      ctx.strokeStyle = buffColor(b.source);
+      ctx.strokeStyle = buffColor(b.source, b.stun === true);
       ctx.beginPath();
       ctx.arc(x, y, r + 3 + i * 3, 0, Math.PI * 2);
       ctx.stroke();
@@ -478,6 +492,20 @@ export class Renderer {
         ctx.arc(fx.toX, fx.toY, 5 + t * 5, 0, Math.PI * 2);
         ctx.fill();
         ctx.globalAlpha = 1;
+      } else if (fx.kind === 'crit') {
+        // "Crit!" popping up in red.
+        ctx.globalAlpha = 1 - t * t;
+        ctx.fillStyle = '#ff5a4d';
+        ctx.strokeStyle = '#000';
+        ctx.lineWidth = 3;
+        ctx.font = `bold ${12 + (1 - t) * 4}px "Segoe UI", sans-serif`;
+        ctx.textAlign = 'center';
+        const y = fx.y - 14 - t * 16;
+        ctx.strokeText('Crit!', fx.x, y);
+        ctx.fillText('Crit!', fx.x, y);
+        ctx.globalAlpha = 1;
+      } else if (fx.kind === 'heroActive') {
+        this.drawHeroActive(fx, t);
       } else if (fx.kind === 'levelUp') {
         // A golden ring rising out of the hero, and "Level n" floating up.
         ctx.globalAlpha = 1 - t;
@@ -534,6 +562,65 @@ export class Renderer {
     }
   }
 
+  /** The moment a hero's active fires: shockwave (slam), wedge (cone) or lightning (chain). */
+  private drawHeroActive(fx: Extract<Effect, { kind: 'heroActive' }>, t: number): void {
+    const { ctx } = this;
+    const active = HEROES[fx.hero].abilities.active;
+    const color = HERO_ACTIVE_COLORS[fx.hero];
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+
+    if (active.kind === 'slam') {
+      const r = active.radius * (0.3 + 0.7 * Math.min(1, t * 2));
+      ctx.globalAlpha = 0.3 * (1 - t);
+      ctx.beginPath();
+      ctx.arc(fx.x, fx.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1 - t;
+      ctx.lineWidth = 5 * (1 - t) + 1;
+      ctx.stroke();
+    } else if (active.kind === 'cone') {
+      const angle = Math.atan2(fx.dirY, fx.dirX);
+      const half = ((active.angle / 2) * Math.PI) / 180;
+      ctx.globalAlpha = 0.35 * (1 - t);
+      ctx.beginPath();
+      ctx.moveTo(fx.x, fx.y);
+      ctx.arc(fx.x, fx.y, active.range, angle - half, angle + half);
+      ctx.closePath();
+      ctx.fill();
+      // An arrow streak to each unit hit.
+      ctx.globalAlpha = 1 - t;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (const p of fx.points) {
+        ctx.moveTo(fx.x, fx.y);
+        ctx.lineTo(fx.x + (p.x - fx.x) * Math.min(1, t * 3), fx.y + (p.y - fx.y) * Math.min(1, t * 3));
+      }
+      ctx.stroke();
+    } else {
+      // Jagged lightning from the hero through every unit hit.
+      ctx.globalAlpha = 1 - t;
+      ctx.lineWidth = 2.5;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(fx.x, fx.y);
+      let from = { x: fx.x, y: fx.y };
+      fx.points.forEach((p, i) => {
+        const mx = (from.x + p.x) / 2 + fx.jitter[i];
+        const my = (from.y + p.y) / 2 - fx.jitter[i];
+        ctx.lineTo(mx, my);
+        ctx.lineTo(p.x, p.y);
+        from = p;
+      });
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   private drawHealthBar(cx: number, y: number, width: number, hp: number, maxHp: number, side: Side): void {
     const { ctx } = this;
     const h = 4;
@@ -558,7 +645,20 @@ type Effect =
   | (EffectTiming & { kind: 'death'; side: Side; x: number; y: number; big: boolean })
   | (EffectTiming & { kind: 'gold'; side: Side; x: number; y: number; amount: number })
   | (EffectTiming & { kind: 'spell'; side: Side; spell: SpellId; x: number; y: number })
-  | (EffectTiming & { kind: 'levelUp'; side: Side; x: number; y: number; level: number });
+  | (EffectTiming & { kind: 'levelUp'; side: Side; x: number; y: number; level: number })
+  | (EffectTiming & { kind: 'crit'; side: Side; x: number; y: number })
+  | (EffectTiming & {
+      kind: 'heroActive';
+      side: Side;
+      hero: HeroId;
+      x: number;
+      y: number;
+      dirX: number;
+      dirY: number;
+      points: Vec[];
+      /** Random sideways kinks for the lightning, fixed when the effect starts. */
+      jitter: number[];
+    });
 
 /** Direction a unit is moving in; units standing still face the enemy base. */
 function heading(u: Unit): number {

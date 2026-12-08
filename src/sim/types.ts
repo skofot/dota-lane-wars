@@ -72,6 +72,8 @@ export interface Buff {
   source: string;
   moveSpeed: number;
   attackSpeed: number;
+  /** A stunned unit neither moves nor attacks (its attack timer still counts down). */
+  stun?: boolean;
   /** The buff is gone from this tick on. */
   untilTick: number;
 }
@@ -103,7 +105,8 @@ export type Entity = Unit | Structure;
  * (and later, sound) reads them for effects. Game logic never depends on them.
  */
 export type GameEvent =
-  | { type: 'attack'; side: Side; ranged: boolean; fromX: number; fromY: number; toX: number; toY: number }
+  /** `crit`: a critical hit (for a bigger effect). */
+  | { type: 'attack'; side: Side; ranged: boolean; fromX: number; fromY: number; toX: number; toY: number; crit?: boolean }
   | { type: 'death'; side: Side; kind: Entity['kind']; x: number; y: number }
   | { type: 'gameOver'; winner: Side }
   /** A unit was bought and sent. */
@@ -121,7 +124,22 @@ export type GameEvent =
   | { type: 'heroSummoned'; side: Side; lane: LaneId; x: number; y: number }
   /** A hero died. It can be summoned again from `respawnTick`. */
   | { type: 'heroDied'; side: Side; x: number; y: number; respawnTick: number }
-  | { type: 'heroLevelUp'; side: Side; level: number; x: number; y: number };
+  | { type: 'heroLevelUp'; side: Side; level: number; x: number; y: number }
+  /**
+   * A hero cast an ability from (x, y). `points`: where it hit, in order (chain: the jump path).
+   * `dirX`/`dirY`: unit vector it was aimed in (cone), else 0.
+   */
+  | {
+      type: 'heroAbility';
+      side: Side;
+      hero: HeroId;
+      ability: 'active';
+      x: number;
+      y: number;
+      dirX: number;
+      dirY: number;
+      points: Vec[];
+    };
 
 export type RefusalReason =
   /** Not enough gold. */
@@ -155,6 +173,8 @@ export interface HeroState {
   unitId: number | null;
   /** First tick the hero can be summoned (after a death). */
   readyTick: number;
+  /** First tick the active ability can be cast again. Keeps counting while the hero is dead. */
+  activeReadyTick: number;
 }
 
 /**

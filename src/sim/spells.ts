@@ -1,7 +1,8 @@
 import { SIM, SPELLS, type SpellEffect, type SpellId } from '../config';
 import { length } from './math';
+import { magicDamage, unitsInCircle } from './effects';
 import { addBuff } from './units';
-import type { ActiveSpell, GameState, Side, Unit } from './types';
+import type { ActiveSpell, GameState, Side } from './types';
 
 // Spells: a cast puts an ActiveSpell into the state. It lands `delay` seconds later, and if it
 // lingers, keeps applying its effect every tick until it ends. Keeping spells in the state (not in the
@@ -51,14 +52,14 @@ export function updateSpells(state: GameState): void {
 function applyEffect(state: GameState, s: ActiveSpell): number {
   const stats = SPELLS[s.spell];
   const effect: SpellEffect = stats.effect;
-  const inArea = unitsInArea(state, s.x, s.y, stats.radius);
+  const inArea = unitsInCircle(state, s.x, s.y, stats.radius);
   let affected = 0;
 
   switch (effect.kind) {
     case 'damage':
       for (const u of inArea) {
         if (u.side === s.side) continue;
-        u.hp -= Math.round(effect.flat + u.maxHp * effect.maxHpFraction);
+        magicDamage(u, effect.flat + u.maxHp * effect.maxHpFraction);
         affected++;
       }
       break;
@@ -89,11 +90,6 @@ function applyEffect(state: GameState, s: ActiveSpell): number {
     }
   }
   return affected;
-}
-
-/** Living units touching the circle (their body overlaps it, not just their centre inside it). */
-function unitsInArea(state: GameState, x: number, y: number, radius: number): Unit[] {
-  return state.units.filter((u) => u.hp > 0 && length(u.x - x, u.y - y) <= radius + u.radius);
 }
 
 function ticks(seconds: number): number {

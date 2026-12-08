@@ -17,6 +17,7 @@ import {
 import { applyHits, buildIndex, edgeDistance, isAlive, nearestEnemyUnit, type EntityIndex, type Hit } from './combat';
 import type { Command } from './commands';
 import { BASE_POSITIONS, lanePath, pathLength, pointAlongPath } from './map';
+import { updateHeroAbilities } from './heroAbilities';
 import { awardXp, isHero, onHeroDied, summonHero } from './heroes';
 import { castSpell, spellCost, updateSpells } from './spells';
 import { decideUnit, expireBuffs, moveUnit, separateUnits, spawnUnit } from './units';
@@ -43,7 +44,7 @@ export function createGame(seed = SIM.seed, heroes: readonly HeroId[] = [HERO_OR
       tier: 1 as const,
       spellReadyTick: Object.fromEntries(SPELL_ORDER.map((id) => [id, 0])) as Record<SpellId, number>,
       // The first summon is free and possible from the start.
-      hero: { id: heroes[side], level: 1, xp: 0, unitId: null, readyTick: 0 },
+      hero: { id: heroes[side], level: 1, xp: 0, unitId: null, readyTick: 0, activeReadyTick: 0 },
     })),
     nextPayoutTick: PAYOUT_TICKS,
     nextWaveTick: Math.round(CREEP_WAVES.firstWaveAt * SIM.tickRate),
@@ -70,7 +71,7 @@ export function createGame(seed = SIM.seed, heroes: readonly HeroId[] = [HERO_OR
 /**
  * Advances the game by one tick, applying the given commands first.
  * Order: expire buffs, regen, commands, creep wave, units and structures choose attacks, all hits land together,
- * spells land (or linger), separation, cleanup.
+ * spells land (or linger), hero abilities, separation, cleanup.
  */
 export function step(state: GameState, commands: Command[]): void {
   state.events = [];
@@ -98,6 +99,7 @@ export function step(state: GameState, commands: Command[]): void {
     if (s.kind === 'tower') awardXp(state, enemyOf(s.side), HERO_RULES.towerXp, s.x, s.y);
   }
   updateSpells(state);
+  updateHeroAbilities(state);
   separateUnits(state.units);
   removeDeadUnits(state);
   checkWinner(state);

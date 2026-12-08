@@ -1,4 +1,4 @@
-import { COMBAT, HEROES, MAP, UNITS, type HeroId, type UnitTypeId } from '../config';
+import { COMBAT, isHeroType, MAP, UNITS, type HeroId, type UnitTypeId } from '../config';
 import {
   edgeDistance,
   isAlive,
@@ -8,6 +8,7 @@ import {
   type EntityIndex,
   type Hit,
 } from './combat';
+import { performAttack } from './attacks';
 import { lanePath, OFFSET_DIR, pointAlongPath } from './map';
 import { randomRange } from './rng';
 import type { Buff, CombatStats, Entity, GameState, LaneId, Side, Unit } from './types';
@@ -85,6 +86,7 @@ export type UnitPlan = { kind: 'walk' } | { kind: 'approach'; x: number; y: numb
 export function decideUnit(state: GameState, u: Unit, index: EntityIndex, hits: Hit[], dt: number): UnitPlan {
   const stats = u.stats;
   u.attackTimer = Math.max(0, u.attackTimer - dt);
+  if (isStunned(u)) return { kind: 'stay' };
 
   const target = chooseTarget(state, u, index);
   u.targetId = target ? target.id : null;
@@ -96,9 +98,8 @@ export function decideUnit(state: GameState, u: Unit, index: EntityIndex, hits: 
     return { kind: 'approach', x: target.x, y: target.y, distance: Math.min(moveSpeedOf(u) * dt, gap - stats.attackRange + 0.5) };
   }
   if (u.attackTimer === 0) {
-    hits.push({ target, amount: stats.damage });
+    performAttack(state, u, target, hits);
     u.attackTimer = stats.attackCooldown / attackSpeedOf(u);
-    state.events.push({ type: 'attack', side: u.side, ranged: stats.ranged, fromX: u.x, fromY: u.y, toX: target.x, toY: target.y });
   }
   return { kind: 'stay' };
 }
@@ -117,6 +118,10 @@ export function moveSpeedOf(u: Unit): number {
 /** Attack speed multiplier from buffs (1 = normal; the attack cooldown is divided by this). */
 export function attackSpeedOf(u: Unit): number {
   return u.buffs.reduce((mult, b) => mult * b.attackSpeed, 1);
+}
+
+export function isStunned(u: Unit): boolean {
+  return u.buffs.some((b) => b.stun);
 }
 
 /** Adds a buff, or refreshes the one from the same source (it never stacks with itself). */
@@ -175,11 +180,6 @@ function chooseHeroTarget(state: GameState, u: Unit, index: EntityIndex): Entity
 
   if (current && current.kind !== 'unit' && isVulnerable(state, current)) return current;
   return nearestVulnerableStructure(state, u, u.side, COMBAT.aggroRange);
-}
-
-/** True for a hero's unit type (its hero id). */
-export function isHeroType(type: UnitTypeId | HeroId): type is HeroId {
-  return Object.hasOwn(HEROES, type);
 }
 
 /** Walks toward the current waypoint, moving on to the next one when it gets there. */
