@@ -1,18 +1,19 @@
 import './style.css';
+import { UNIT_ORDER, type UnitTypeId } from './config';
 import { CommandQueue } from './sim/commands';
 import { createGame, DT, step } from './sim/sim';
-import { LANE_NAMES, SIDE_NAMES, type LaneId, type Side } from './sim/types';
+import { enemyOf, SIDE_NAMES, type LaneId, type Side } from './sim/types';
 import { Renderer } from './render/renderer';
+import { Hud } from './ui/hud';
 
-// Wires everything together: a fixed-timestep sim loop, input -> commands, and rendering.
+// Wires everything together: a fixed-timestep sim loop, input -> commands, rendering and the HUD.
 
 const LOCAL_SIDE: Side = 0;
 /** Never run more than this many sim ticks per frame (avoids a death spiral after a long pause). */
 const MAX_TICKS_PER_FRAME = 10;
 
+const stage = document.querySelector<HTMLElement>('#stage')!;
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
-const laneLabel = document.querySelector<HTMLElement>('#lane-label')!;
-const unitCountLabel = document.querySelector<HTMLElement>('#unit-count')!;
 const gameOver = document.querySelector<HTMLElement>('#game-over')!;
 const gameOverTitle = document.querySelector<HTMLElement>('#game-over-title')!;
 const gameOverText = document.querySelector<HTMLElement>('#game-over-text')!;
@@ -23,15 +24,23 @@ let commands = new CommandQueue();
 let state = createGame();
 let selectedLane: LaneId = 1;
 
-function resize(): void {
-  renderer.resize(window.innerWidth, window.innerHeight);
+const hud = new Hud(LOCAL_SIDE, {
+  onSelectLane: (lane) => (selectedLane = lane),
+  onBuy: (unit) => sendUnit(LOCAL_SIDE, unit),
+});
+
+// The map fills whatever space the HUD bars leave.
+new ResizeObserver(() => renderer.resize(stage.clientWidth, stage.clientHeight)).observe(stage);
+
+function sendUnit(side: Side, unit: UnitTypeId): void {
+  if (state.winner !== null) return;
+  commands.schedule(state.tick, { type: 'sendUnit', side, unit, lane: selectedLane });
 }
-window.addEventListener('resize', resize);
-resize();
 
 // --- Input -----------------------------------------------------------------
 
 const LANE_KEYS: Record<string, LaneId> = { KeyQ: 0, KeyW: 1, KeyE: 2 };
+const UNIT_KEYS: Record<string, UnitTypeId> = Object.fromEntries(UNIT_ORDER.map((id, i) => [`Digit${i + 1}`, id]));
 
 window.addEventListener('keydown', (e) => {
   if (state.winner !== null) {
@@ -40,19 +49,19 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code in LANE_KEYS) {
     selectedLane = LANE_KEYS[e.code];
-    updateHud();
-  } else if (e.code === 'Digit1') {
-    // Debug until the AI exists: Shift+1 sends a unit for the Dark side, so fights can be tested.
-    const side: Side = e.shiftKey ? 1 : LOCAL_SIDE;
-    commands.schedule(state.tick, { type: 'sendUnit', side, unit: 'grunt', lane: selectedLane });
+  } else if (e.code in UNIT_KEYS) {
+    // Debug until the AI exists: Shift sends the unit for the Dark side instead.
+    sendUnit(e.shiftKey ? enemyOf(LOCAL_SIDE) : LOCAL_SIDE, UNIT_KEYS[e.code]);
   }
 });
+
+// --- Game over ---------------------------------------------------------------
 
 function showGameOver(winner: Side): void {
   const won = winner === LOCAL_SIDE;
   gameOverTitle.textContent = won ? 'Victory' : 'Defeat';
   gameOverTitle.className = won ? 'win' : 'lose';
-  gameOverText.textContent = `The ${SIDE_NAMES[winner === 0 ? 1 : 0]} Ancient has fallen.`;
+  gameOverText.textContent = `The ${SIDE_NAMES[enemyOf(winner)]} Ancient has fallen.`;
   gameOver.hidden = false;
 }
 
@@ -63,11 +72,6 @@ function restart(): void {
   gameOver.hidden = true;
 }
 restartButton.addEventListener('click', restart);
-
-function updateHud(): void {
-  laneLabel.textContent = LANE_NAMES[selectedLane];
-  unitCountLabel.textContent = String(state.units.length);
-}
 
 // --- Main loop ---------------------------------------------------------------
 
@@ -81,17 +85,19 @@ function frame(now: number): void {
   let ticks = 0;
   while (accumulator >= DT && ticks < MAX_TICKS_PER_FRAME) {
     step(state, commands.takeDue(state.tick));
-    renderer.addEvents(state.events);
-    for (const e of state.events) if (e.type === 'gameOver') showGameOver(e.winner);
+    renderer.addEvents(state.events, LOCAL_SIDE);
+    for (const e of state.events) {
+      if (e.type === 'gameOver') showGameOver(e.winner);
+      if (e.type === 'cantAfford' && e.side === LOCAL_SIDE) hud.flashCantAfford(e.unit);
+    }
     accumulator -= DT;
     ticks++;
   }
   if (ticks === MAX_TICKS_PER_FRAME) accumulator = 0;
 
   renderer.render(state, { alpha: accumulator / DT, localSide: LOCAL_SIDE, selectedLane });
-  updateHud();
+  hud.update(state, selectedLane);
   requestAnimationFrame(frame);
 }
 
-updateHud();
 requestAnimationFrame(frame);

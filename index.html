@@ -6,13 +6,44 @@
     <title>Lane Wars</title>
   </head>
   <body>
-    <canvas id="game"></canvas>
-    <div id="hud">
-      <div>Lane: <span class="lane" id="lane-label">Mid</span></div>
-      <div>Units on map: <span id="unit-count">0</span></div>
-      <div class="hint"><kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> pick lane &nbsp; <kbd>1</kbd> send Grunt</div>
-      <div class="hint"><kbd>Shift</kbd>+<kbd>1</kbd> send a Dark Grunt (debug)</div>
-    </div>
+    <header id="top-bar">
+      <div id="economy">
+        <div class="gold-box">
+          <span class="coin"></span><span id="gold">0</span>
+        </div>
+        <div class="income-box">
+          <div><span class="label">Income</span> <span id="income">+0</span></div>
+          <div class="payout">
+            <div class="payout-track"><div id="payout-bar"></div></div>
+            <span id="payout-text">10s</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="lane-picker">
+        <span class="label">Send to</span>
+        <div id="lanes"></div>
+      </div>
+
+      <div id="structures">
+        <div class="structures-side you">
+          <span class="label">You</span>
+          <div id="structures-you"></div>
+        </div>
+        <div class="structures-side enemy">
+          <span class="label">Enemy</span>
+          <div id="structures-enemy"></div>
+        </div>
+      </div>
+    </header>
+
+    <main id="stage"><canvas id="game"></canvas></main>
+
+    <footer id="bottom-bar">
+      <div id="units"></div>
+      <div class="hint"><kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>4</kbd> sends for Dark (debug, until the AI exists)</div>
+    </footer>
+
     <div id="game-over" hidden>
       <div class="panel">
         <h1 id="game-over-title"></h1>

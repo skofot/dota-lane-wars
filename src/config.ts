@@ -21,15 +21,30 @@ export const MAP = {
   laneSpread: 14,
 };
 
-export type UnitTypeId = 'grunt';
+export const ECONOMY = {
+  startGold: 100,
+  startIncome: 10,
+  /** Seconds between income payouts. */
+  payoutInterval: 10,
+};
+
+export type UnitTypeId = 'grunt' | 'archer' | 'knight' | 'wolf';
+
+/** Order of units in the HUD; hotkeys 1-4 follow this order. */
+export const UNIT_ORDER: readonly UnitTypeId[] = ['grunt', 'archer', 'knight', 'wolf'];
 
 export interface UnitStats {
   name: string;
+  /** One-line role description for the HUD. */
+  role: string;
   cost: number;
+  /** Permanent income gained by whoever sends this unit. */
   incomeBonus: number;
+  /** Gold the enemy gets for killing it. */
+  bounty: number;
   hp: number;
   damage: number;
-  /** World units. */
+  /** World units, edge to edge. */
   attackRange: number;
   /** Seconds between attacks. */
   attackCooldown: number;
@@ -44,14 +59,58 @@ export interface UnitStats {
 export const UNITS: Record<UnitTypeId, UnitStats> = {
   grunt: {
     name: 'Grunt',
+    role: 'Cheap melee',
     cost: 20,
     incomeBonus: 2,
+    bounty: 4,
     hp: 120,
     damage: 12,
     attackRange: 18,
     attackCooldown: 1.0,
     moveSpeed: 45,
     radius: 9,
+    ranged: false,
+  },
+  archer: {
+    name: 'Archer',
+    role: 'Ranged, fragile',
+    cost: 35,
+    incomeBonus: 4,
+    bounty: 6,
+    hp: 80,
+    damage: 16,
+    attackRange: 90,
+    attackCooldown: 1.2,
+    moveSpeed: 42,
+    radius: 8,
+    ranged: true,
+  },
+  knight: {
+    name: 'Knight',
+    role: 'Tank, soaks towers',
+    cost: 60,
+    incomeBonus: 7,
+    bounty: 10,
+    hp: 420,
+    damage: 16,
+    attackRange: 20,
+    attackCooldown: 1.3,
+    moveSpeed: 36,
+    radius: 12,
+    ranged: false,
+  },
+  wolf: {
+    name: 'Wolf',
+    role: 'Fast runner',
+    cost: 25,
+    incomeBonus: 3,
+    bounty: 4,
+    hp: 75,
+    damage: 7,
+    attackRange: 14,
+    attackCooldown: 0.55,
+    moveSpeed: 85,
+    radius: 7,
     ranged: false,
   },
 };

@@ -1,15 +1,27 @@
-import { SIM, STRUCTURES } from '../config';
+import { ECONOMY, SIM, STRUCTURES, UNITS } from '../config';
 import { buildIndex, dealDamage, edgeDistance, isAlive, nearestEnemyUnit, type EntityIndex } from './combat';
 import type { Command } from './commands';
 import { BASE_POSITIONS, lanePath, pathLength, pointAlongPath } from './map';
 import { separateUnits, spawnUnit, updateUnit } from './units';
 import { enemyOf, LANES, SIDES, type GameState, type LaneId, type Side, type Structure } from './types';
 
+const PAYOUT_TICKS = Math.round(ECONOMY.payoutInterval * SIM.tickRate);
+
 /** Seconds per tick. The sim only ever advances by exactly this much. */
 export const DT = 1 / SIM.tickRate;
 
 export function createGame(seed = SIM.seed): GameState {
-  const state: GameState = { tick: 0, rngState: seed, nextId: 1, units: [], structures: [], events: [], winner: null };
+  const state: GameState = {
+    tick: 0,
+    rngState: seed,
+    nextId: 1,
+    units: [],
+    structures: [],
+    players: SIDES.map(() => ({ gold: ECONOMY.startGold, income: ECONOMY.startIncome })),
+    nextPayoutTick: PAYOUT_TICKS,
+    events: [],
+    winner: null,
+  };
 
   for (const side of SIDES) {
     const base = BASE_POSITIONS[side];
@@ -53,13 +65,39 @@ export function step(state: GameState, commands: Command[]): void {
   checkWinner(state);
 
   state.tick++;
+  if (state.tick >= state.nextPayoutTick) payIncome(state);
+}
+
+/** Seconds until the next income payout. */
+export function secondsToPayout(state: GameState): number {
+  return (state.nextPayoutTick - state.tick) / SIM.tickRate;
+}
+
+function payIncome(state: GameState): void {
+  for (const side of SIDES) {
+    const p = state.players[side];
+    p.gold += p.income;
+    state.events.push({ type: 'payout', side, amount: p.income });
+  }
+  state.nextPayoutTick += PAYOUT_TICKS;
 }
 
 function applyCommand(state: GameState, cmd: Command): void {
   switch (cmd.type) {
-    case 'sendUnit':
+    case 'sendUnit': {
+      // Commands are requests: the sim checks them, so a client can't spend gold it doesn't have.
+      const player = state.players[cmd.side];
+      const stats = UNITS[cmd.unit];
+      if (player.gold < stats.cost) {
+        state.events.push({ type: 'cantAfford', side: cmd.side, unit: cmd.unit });
+        break;
+      }
+      player.gold -= stats.cost;
+      player.income += stats.incomeBonus;
       spawnUnit(state, cmd.side, cmd.unit, cmd.lane);
+      state.events.push({ type: 'unitSent', side: cmd.side, unit: cmd.unit });
       break;
+    }
   }
 }
 
@@ -84,6 +122,11 @@ function removeDeadUnits(state: GameState): void {
   state.units = state.units.filter((u) => {
     if (u.hp > 0) return true;
     state.events.push({ type: 'death', side: u.side, kind: 'unit', x: u.x, y: u.y });
+    // Only enemies deal damage, so the enemy side gets the bounty (whether a unit or a tower got the kill).
+    const killer = enemyOf(u.side);
+    const bounty = UNITS[u.type].bounty;
+    state.players[killer].gold += bounty;
+    state.events.push({ type: 'bounty', side: killer, amount: bounty, x: u.x, y: u.y });
     return false;
   });
 }

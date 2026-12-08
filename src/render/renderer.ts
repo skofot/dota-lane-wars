@@ -1,4 +1,4 @@
-import { MAP } from '../config';
+import { MAP, type UnitTypeId } from '../config';
 import { isVulnerable } from '../sim/combat';
 import { BASE_POSITIONS, LANE_PATHS } from '../sim/map';
 import { LANES, type GameEvent, type GameState, type LaneId, type Side, type Structure, type Unit } from '../sim/types';
@@ -9,6 +9,14 @@ export const SIDE_COLORS = [
   { main: '#4fd16b', dark: '#1f5a2c', glow: 'rgba(79, 209, 107, 0.35)' }, // Light
   { main: '#e0483e', dark: '#6a1f1a', glow: 'rgba(224, 72, 62, 0.35)' }, // Dark
 ] as const;
+
+/** How each unit type is drawn. Placeholder art: swap for sprites later. */
+const UNIT_SHAPES: Record<UnitTypeId, 'circle' | 'triangle' | 'square' | 'diamond'> = {
+  grunt: 'circle',
+  archer: 'triangle',
+  knight: 'square',
+  wolf: 'diamond',
+};
 
 export interface RenderOptions {
   /** 0..1: how far we are between the last sim tick and the next, for smooth movement. */
@@ -74,7 +82,7 @@ export class Renderer {
   }
 
   /** Turns sim events into short-lived visual effects. Call with each tick's events. */
-  addEvents(events: GameEvent[]): void {
+  addEvents(events: GameEvent[], localSide: Side): void {
     const now = performance.now();
     for (const e of events) {
       if (e.type === 'attack') {
@@ -82,6 +90,8 @@ export class Renderer {
       } else if (e.type === 'death') {
         const big = e.kind !== 'unit';
         this.effects.push({ kind: 'death', side: e.side, x: e.x, y: e.y, big, start: now, duration: big ? 900 : 380 });
+      } else if (e.type === 'bounty' && e.side === localSide) {
+        this.effects.push({ kind: 'gold', side: e.side, x: e.x, y: e.y, amount: e.amount, start: now, duration: 900 });
       }
     }
   }
@@ -229,8 +239,21 @@ export class Renderer {
     ctx.fillStyle = SIDE_COLORS[u.side].main;
     ctx.strokeStyle = '#0b0b0b';
     ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
+    switch (UNIT_SHAPES[u.type]) {
+      case 'circle':
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        break;
+      case 'triangle':
+        polygon(ctx, x, y, r * 1.25, 3, -Math.PI / 2);
+        break;
+      case 'square':
+        polygon(ctx, x, y, r * 1.15, 4, Math.PI / 4);
+        break;
+      case 'diamond':
+        polygon(ctx, x, y, r * 1.2, 4, 0);
+        break;
+    }
     ctx.fill();
     ctx.stroke();
   }
@@ -258,6 +281,18 @@ export class Renderer {
         ctx.beginPath();
         ctx.arc(fx.toX, fx.toY, 5 + t * 5, 0, Math.PI * 2);
         ctx.fill();
+        ctx.globalAlpha = 1;
+      } else if (fx.kind === 'gold') {
+        // "+4" floating up and fading out.
+        ctx.globalAlpha = 1 - t * t;
+        ctx.fillStyle = '#ffd34d';
+        ctx.strokeStyle = '#000';
+        ctx.lineWidth = 3;
+        ctx.font = 'bold 13px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        const y = fx.y - 12 - t * 22;
+        ctx.strokeText(`+${fx.amount}`, fx.x, y);
+        ctx.fillText(`+${fx.amount}`, fx.x, y);
         ctx.globalAlpha = 1;
       } else {
         // An expanding, fading ring.
@@ -293,7 +328,8 @@ interface EffectTiming {
 type Effect =
   | (EffectTiming & { kind: 'shot'; side: Side; fromX: number; fromY: number; toX: number; toY: number })
   | (EffectTiming & { kind: 'hit'; side: Side; fromX: number; fromY: number; toX: number; toY: number })
-  | (EffectTiming & { kind: 'death'; side: Side; x: number; y: number; big: boolean });
+  | (EffectTiming & { kind: 'death'; side: Side; x: number; y: number; big: boolean })
+  | (EffectTiming & { kind: 'gold'; side: Side; x: number; y: number; amount: number });
 
 function lerpPos(u: Unit, alpha: number): { x: number; y: number } {
   return { x: u.prevX + (u.x - u.prevX) * alpha, y: u.prevY + (u.y - u.prevY) * alpha };

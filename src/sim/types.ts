@@ -71,7 +71,18 @@ export type Entity = Unit | Structure;
 export type GameEvent =
   | { type: 'attack'; side: Side; ranged: boolean; fromX: number; fromY: number; toX: number; toY: number }
   | { type: 'death'; side: Side; kind: Entity['kind']; x: number; y: number }
-  | { type: 'gameOver'; winner: Side };
+  | { type: 'gameOver'; winner: Side }
+  /** A unit was bought and sent. */
+  | { type: 'unitSent'; side: Side; unit: UnitTypeId }
+  /** A buy was refused because the side couldn't afford it. */
+  | { type: 'cantAfford'; side: Side; unit: UnitTypeId }
+  | { type: 'payout'; side: Side; amount: number }
+  | { type: 'bounty'; side: Side; amount: number; x: number; y: number };
+
+export interface PlayerState {
+  gold: number;
+  income: number;
+}
 
 export interface GameState {
   tick: number;
@@ -80,6 +91,10 @@ export interface GameState {
   nextId: number;
   units: Unit[];
   structures: Structure[];
+  /** Indexed by Side. */
+  players: PlayerState[];
+  /** Tick at which the next income payout happens (for both sides at once). */
+  nextPayoutTick: number;
   /** Events from the most recent tick only. */
   events: GameEvent[];
   /** Set when an Ancient falls. The sim stops advancing once this is set. */
