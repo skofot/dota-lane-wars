@@ -10,12 +10,15 @@ export const SIDE_COLORS = [
   { main: '#e0483e', dark: '#6a1f1a', creep: '#93322b', glow: 'rgba(224, 72, 62, 0.35)' }, // Dark
 ] as const;
 
+/** Units are drawn this much larger than their collision radius, so they read at map scale. */
+const UNIT_DRAW_SCALE = 1.35;
+
 /** How each unit type is drawn. Placeholder art: swap for sprites later. */
-const UNIT_SHAPES: Record<UnitTypeId, 'circle' | 'triangle' | 'square' | 'diamond'> = {
+const UNIT_SHAPES: Record<UnitTypeId, 'circle' | 'triangle' | 'square' | 'dart'> = {
   grunt: 'circle',
   archer: 'triangle',
   knight: 'square',
-  wolf: 'diamond',
+  wolf: 'dart',
   creep: 'circle',
 };
 
@@ -78,7 +81,8 @@ export class Renderer {
     }
     for (const u of state.units) {
       const { x, y } = lerpPos(u, opts.alpha);
-      if (u.hp < u.maxHp) this.drawHealthBar(x, y - u.radius - 6, u.radius * 2.4, u.hp, u.maxHp, u.side);
+      const r = u.radius * UNIT_DRAW_SCALE;
+      if (u.hp < u.maxHp) this.drawHealthBar(x, y - r - 7, r * 2.2, u.hp, u.maxHp, u.side);
     }
   }
 
@@ -169,16 +173,29 @@ export class Renderer {
   private drawSelectedLane(side: Side, lane: LaneId): void {
     const { ctx } = this;
     const path = LANE_PATHS[side][lane];
+    const trace = () => {
+      ctx.beginPath();
+      path.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    };
     ctx.save();
-    ctx.strokeStyle = SIDE_COLORS[side].glow;
-    ctx.lineWidth = MAP.laneWidth + 14;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.setLineDash([22, 14]);
-    ctx.lineDashOffset = -performance.now() / 40; // marching toward the enemy
-    ctx.globalAlpha = 0.55;
-    ctx.beginPath();
-    path.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+
+    // Faint tint over the whole lane.
+    ctx.strokeStyle = SIDE_COLORS[side].glow;
+    ctx.globalAlpha = 0.35;
+    ctx.lineWidth = MAP.laneWidth;
+    trace();
+    ctx.stroke();
+
+    // Bright dashes marching toward the enemy base.
+    ctx.globalAlpha = 0.8;
+    ctx.strokeStyle = SIDE_COLORS[side].main;
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'butt';
+    ctx.setLineDash([16, 18]);
+    ctx.lineDashOffset = -performance.now() / 25;
+    trace();
     ctx.stroke();
     ctx.restore();
   }
@@ -236,7 +253,7 @@ export class Renderer {
   private drawUnit(u: Unit, alpha: number): void {
     const { ctx } = this;
     const { x, y } = lerpPos(u, alpha);
-    const r = u.radius;
+    const r = u.radius * UNIT_DRAW_SCALE;
     // Creeps use the darker team colour so bought units stand out.
     ctx.fillStyle = u.type === 'creep' ? SIDE_COLORS[u.side].creep : SIDE_COLORS[u.side].main;
     ctx.strokeStyle = '#0b0b0b';
@@ -250,11 +267,19 @@ export class Renderer {
         polygon(ctx, x, y, r * 1.25, 3, -Math.PI / 2);
         break;
       case 'square':
-        polygon(ctx, x, y, r * 1.15, 4, Math.PI / 4);
+        polygon(ctx, x, y, r * 1.2, 4, Math.PI / 4);
         break;
-      case 'diamond':
-        polygon(ctx, x, y, r * 1.2, 4, 0);
+      case 'dart': {
+        const a = heading(u);
+        const point = (ang: number, len: number) => [x + Math.cos(a + ang) * len, y + Math.sin(a + ang) * len] as const;
+        ctx.beginPath();
+        ctx.moveTo(...point(0, r * 1.6));
+        ctx.lineTo(...point(2.5, r * 1.1));
+        ctx.lineTo(...point(Math.PI, r * 0.35));
+        ctx.lineTo(...point(-2.5, r * 1.1));
+        ctx.closePath();
         break;
+      }
     }
     ctx.fill();
     ctx.stroke();
@@ -272,9 +297,18 @@ export class Renderer {
         // A bolt flying from the shooter to where the target stood.
         const x = fx.fromX + (fx.toX - fx.fromX) * t;
         const y = fx.fromY + (fx.toY - fx.fromY) * t;
-        ctx.fillStyle = color;
+        const tail = Math.max(0, t - 0.25);
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = 0.6;
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+        ctx.moveTo(fx.fromX + (fx.toX - fx.fromX) * tail, fx.fromY + (fx.toY - fx.fromY) * tail);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#fff6d8';
+        ctx.beginPath();
+        ctx.arc(x, y, 3, 0, Math.PI * 2);
         ctx.fill();
       } else if (fx.kind === 'hit') {
         // A quick flash on the target.
@@ -332,6 +366,14 @@ type Effect =
   | (EffectTiming & { kind: 'hit'; side: Side; fromX: number; fromY: number; toX: number; toY: number })
   | (EffectTiming & { kind: 'death'; side: Side; x: number; y: number; big: boolean })
   | (EffectTiming & { kind: 'gold'; side: Side; x: number; y: number; amount: number });
+
+/** Direction a unit is moving in; units standing still face the enemy base. */
+function heading(u: Unit): number {
+  const dx = u.x - u.prevX;
+  const dy = u.y - u.prevY;
+  if (dx * dx + dy * dy > 1e-4) return Math.atan2(dy, dx);
+  return u.side === 0 ? -Math.PI / 4 : (Math.PI * 3) / 4;
+}
 
 function lerpPos(u: Unit, alpha: number): { x: number; y: number } {
   return { x: u.prevX + (u.x - u.prevX) * alpha, y: u.prevY + (u.y - u.prevY) * alpha };

@@ -79,11 +79,13 @@ export class Hud {
 
   /** Flashes the gold counter and the card when a buy is refused. */
   flashCantAfford(unit: UnitTypeId): void {
-    for (const node of [this.gold.parentElement!, this.unitCards.get(unit)!]) {
-      node.classList.remove('flash');
-      void node.offsetWidth; // restart the CSS animation
-      node.classList.add('flash');
-    }
+    restartAnimation(this.gold.parentElement!, 'flash');
+    restartAnimation(this.unitCards.get(unit)!, 'flash');
+  }
+
+  /** Pulses the gold counter when income is paid out. */
+  pulseGold(): void {
+    restartAnimation(this.gold.parentElement!, 'pulse');
   }
 
   /** Ancient bar, then per lane an outer and inner tower pip whose fill shows remaining HP. */
@@ -108,6 +110,12 @@ export class Hud {
     this.lastStructureHtml.set(panel, html);
     panel.innerHTML = html;
   }
+}
+
+function restartAnimation(node: HTMLElement, className: string): void {
+  node.classList.remove(className);
+  void node.offsetWidth; // forces a reflow so the CSS animation plays again
+  node.classList.add(className);
 }
 
 /** Stops buttons taking keyboard focus on click, so Space/Enter don't re-trigger the last button clicked. */

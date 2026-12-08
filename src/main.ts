@@ -101,6 +101,7 @@ function frame(now: number): void {
     for (const e of state.events) {
       if (e.type === 'gameOver') showGameOver(e.winner);
       if (e.type === 'cantAfford' && e.side === LOCAL_SIDE) hud.flashCantAfford(e.unit);
+      if (e.type === 'payout' && e.side === LOCAL_SIDE) hud.pulseGold();
     }
     accumulator -= DT;
     ticks++;

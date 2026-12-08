@@ -59,7 +59,7 @@ export interface UnitStats {
 export const UNITS: Record<UnitTypeId, UnitStats> = {
   grunt: {
     name: 'Grunt',
-    role: 'Cheap melee',
+    role: 'Melee · beats Archers',
     cost: 20,
     incomeBonus: 2,
     bounty: 4,
@@ -73,25 +73,25 @@ export const UNITS: Record<UnitTypeId, UnitStats> = {
   },
   archer: {
     name: 'Archer',
-    role: 'Ranged, fragile',
+    role: 'Ranged · beats Knights',
     cost: 35,
     incomeBonus: 4,
     bounty: 6,
-    hp: 80,
+    hp: 90,
     damage: 16,
     attackRange: 90,
-    attackCooldown: 1.2,
+    attackCooldown: 1.0,
     moveSpeed: 42,
     radius: 8,
     ranged: true,
   },
   knight: {
     name: 'Knight',
-    role: 'Tank, soaks towers',
+    role: 'Tank · beats Grunts',
     cost: 60,
     incomeBonus: 7,
     bounty: 10,
-    hp: 420,
+    hp: 400,
     damage: 16,
     attackRange: 20,
     attackCooldown: 1.3,
@@ -101,14 +101,14 @@ export const UNITS: Record<UnitTypeId, UnitStats> = {
   },
   wolf: {
     name: 'Wolf',
-    role: 'Fast runner',
+    role: 'Fast tower raider',
     cost: 25,
     incomeBonus: 3,
     bounty: 4,
-    hp: 75,
-    damage: 7,
+    hp: 95,
+    damage: 13,
     attackRange: 14,
-    attackCooldown: 0.55,
+    attackCooldown: 0.5,
     moveSpeed: 85,
     radius: 7,
     ranged: false,
@@ -161,7 +161,7 @@ export const STRUCTURES: {
 } = {
   /** Where each side's towers stand, as a fraction (0..1) of the lane's length measured from their own base. */
   towerLanePositions: [0.36, 0.2], // [outer, inner]
-  tower: { hp: 800, radius: 18, damage: 40, attackRange: 125, attackCooldown: 1.0 },
+  tower: { hp: 650, radius: 18, damage: 60, attackRange: 125, attackCooldown: 1.2 },
   ancient: { hp: 3000, radius: 34, damage: 15, attackRange: 140, attackCooldown: 1.2 },
 };
 
