@@ -12,13 +12,13 @@ export const MAP = {
   /** The world is a square of size x size world units. (0,0) is top-left. */
   size: 1000,
   /** Visual width of a lane, in world units. */
-  laneWidth: 56,
+  laneWidth: 90,
   /** Distance of the edge lanes from the map border. */
   edgeInset: 90,
   /** Radius of each base area (drawn), and where units spawn from. */
   baseRadius: 120,
   /** Units get a random sideways offset within ±this, so they don't walk in single file. */
-  laneSpread: 14,
+  laneSpread: 24,
 };
 
 export const ECONOMY = {

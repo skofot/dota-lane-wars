@@ -1,5 +1,6 @@
 import { HEROES, MAP, SIM, SPELLS, type HeroId, type SpellId } from '../config';
 import { drawUnitShape, polygon } from './unitShapes';
+import { drawRoads } from './terrain';
 import { isVulnerable } from '../sim/combat';
 import { isHeroType } from '../sim/heroes';
 import { areaStats } from '../sim/spells';
@@ -198,21 +199,8 @@ export class Renderer {
     ctx.lineTo(S, S);
     ctx.stroke();
 
-    // Lanes.
-    ctx.lineJoin = 'round';
-    for (const lane of LANES) {
-      const path = LANE_PATHS[0][lane];
-      for (const [width, color] of [
-        [MAP.laneWidth + 8, '#1d1812'],
-        [MAP.laneWidth, '#3a3024'],
-      ] as const) {
-        ctx.strokeStyle = color;
-        ctx.lineWidth = width;
-        ctx.beginPath();
-        path.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-        ctx.stroke();
-      }
-    }
+    // Lanes: worn dirt roads.
+    drawRoads(ctx, LANES.map((lane) => LANE_PATHS[0][lane]));
 
     // Base areas.
     BASE_POSITIONS.forEach((pos, side) => {

@@ -9,9 +9,9 @@ import {
   type Hit,
 } from './combat';
 import { performAttack } from './attacks';
-import { lanePath, OFFSET_DIR, pointAlongPath } from './map';
+import { lanePath, laneTarget, pointAlongPath } from './map';
 import { randomRange } from './rng';
-import type { Buff, CombatStats, Entity, GameState, LaneId, Side, Unit } from './types';
+import type { Buff, CombatStats, Entity, GameState, LaneId, Side, Unit, Vec } from './types';
 import { length } from './math';
 
 // Unit behaviour: spawning, picking targets, walking the lane, fighting, and not stacking up.
@@ -48,8 +48,11 @@ export function spawnAt(
   const path = lanePath(side, lane);
   const { point, nextWaypoint } = pointAlongPath(path, MAP.baseRadius * 0.6 - queuePosition * radius * 2.2);
   const offset = randomRange(state, -MAP.laneSpread, MAP.laneSpread);
-  const x = point.x + OFFSET_DIR.x * offset;
-  const y = point.y + OFFSET_DIR.y * offset;
+  // Shift sideways the same way the road runs here (laneTarget with offset 0 is the road centre).
+  const centre = laneTarget(side, lane, nextWaypoint, 0);
+  const shifted = laneTarget(side, lane, nextWaypoint, offset);
+  const x = point.x + shifted.x - centre.x;
+  const y = point.y + shifted.y - centre.y;
 
   const unit: Unit = {
     kind: 'unit',
@@ -185,11 +188,10 @@ function chooseHeroTarget(state: GameState, u: Unit, index: EntityIndex): Entity
 /** Walks toward the current waypoint, moving on to the next one when it gets there. */
 function walkLane(u: Unit, budget: number): void {
   const path = lanePath(u.side, u.lane);
+  catchUpWaypoint(u, path);
 
   while (budget > 0 && u.waypoint < path.length) {
-    const wp = path[u.waypoint];
-    const tx = wp.x + OFFSET_DIR.x * u.offset;
-    const ty = wp.y + OFFSET_DIR.y * u.offset;
+    const { x: tx, y: ty } = laneTarget(u.side, u.lane, u.waypoint, u.offset);
     const dist = length(tx - u.x, ty - u.y);
 
     if (dist <= budget) {
@@ -201,6 +203,35 @@ function walkLane(u: Unit, budget: number): void {
       moveToward(u, tx, ty, budget);
       budget = 0;
     }
+  }
+}
+
+/** How many waypoints ahead catchUpWaypoint looks (12 units apart, so about 150 units of road). */
+const CATCH_UP_LOOKAHEAD = 12;
+
+/**
+ * After a chase or a shove a unit can end up beside or past its waypoint. Waypoints are close together,
+ * so re-aim at the waypoint nearest the unit (from its current one on), and move on to the next if the
+ * unit is already beyond it along the road. The unit then never walks back to a point it already passed.
+ */
+function catchUpWaypoint(u: Unit, path: Vec[]): void {
+  const last = Math.min(path.length - 1, u.waypoint + CATCH_UP_LOOKAHEAD);
+  let nearest = u.waypoint;
+  let nearestDist = Infinity;
+  for (let i = u.waypoint; i <= last; i++) {
+    const p = laneTarget(u.side, u.lane, i, u.offset);
+    const d = length(p.x - u.x, p.y - u.y);
+    if (d < nearestDist) {
+      nearest = i;
+      nearestDist = d;
+    }
+  }
+  u.waypoint = nearest;
+  if (nearest + 1 < path.length) {
+    const a = laneTarget(u.side, u.lane, nearest, u.offset);
+    const b = laneTarget(u.side, u.lane, nearest + 1, u.offset);
+    const beyond = (u.x - a.x) * (b.x - a.x) + (u.y - a.y) * (b.y - a.y) > 0;
+    if (beyond) u.waypoint = nearest + 1;
   }
 }
 
