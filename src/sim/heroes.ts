@@ -75,28 +75,33 @@ export function respawnSeconds(level: number): number {
 }
 
 /**
- * Gives `side`'s hero XP for something that died at (x, y), if the hero is on the map and close enough.
+ * Gives `side`'s hero XP for an enemy that died at (x, y): all of it if the hero is alive on the map
+ * within xpRadius, otherwise the xpShareAway part (also while dead or not summoned yet).
  * Levels up as many times as the XP allows.
  */
 export function awardXp(state: GameState, side: Side, amount: number, x: number, y: number): void {
   const unit = heroUnit(state, side);
-  if (!unit || unit.hp <= 0 || length(unit.x - x, unit.y - y) > HERO_RULES.xpRadius) return;
-
+  const near = unit !== undefined && unit.hp > 0 && length(unit.x - x, unit.y - y) <= HERO_RULES.xpRadius;
   const hero = state.players[side].hero;
-  hero.xp += amount;
+  hero.xp += near ? amount : amount * HERO_RULES.xpShareAway;
   while (hero.level < HERO_RULES.maxLevel && hero.xp >= HERO_RULES.xpToReach[hero.level + 1]) {
     levelUp(state, side, hero, unit);
   }
 }
 
-/** Raises the level and recomputes stats. Max HP goes up and the hero gains that much HP too. */
-function levelUp(state: GameState, side: Side, hero: HeroState, unit: Unit): void {
+/**
+ * Raises the level. If the hero is on the map its stats are recomputed and it gains the extra max HP;
+ * if not, it simply comes back at the new level when summoned.
+ */
+function levelUp(state: GameState, side: Side, hero: HeroState, unit: Unit | undefined): void {
   hero.level++;
-  const { maxHp, stats } = heroStatsAt(hero.id, hero.level);
-  unit.hp += maxHp - unit.maxHp;
-  unit.maxHp = maxHp;
-  unit.stats = stats;
-  state.events.push({ type: 'heroLevelUp', side, level: hero.level, x: unit.x, y: unit.y });
+  if (unit) {
+    const { maxHp, stats } = heroStatsAt(hero.id, hero.level);
+    unit.hp += maxHp - unit.maxHp;
+    unit.maxHp = maxHp;
+    unit.stats = stats;
+  }
+  state.events.push({ type: 'heroLevelUp', side, level: hero.level, at: unit ? { x: unit.x, y: unit.y } : null });
 }
 
 /** Ability damage multiplier from intelligence (1 = no bonus). */

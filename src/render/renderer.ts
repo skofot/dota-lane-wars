@@ -204,8 +204,9 @@ export class Renderer {
         const big = e.kind !== 'unit';
         this.particles.poof(e.x, e.y, SIDE_COLORS[e.side].main, big, now);
         if (big) this.startShake(e.kind === 'ancient' ? 9 : 4, now, e.kind === 'ancient' ? 700 : 350);
-      } else if (e.type === 'heroLevelUp') {
-        this.effects.push({ kind: 'levelUp', side: e.side, x: e.x, y: e.y, level: e.level, start: now, duration: 1200 });
+      } else if (e.type === 'heroLevelUp' && e.at) {
+        // Off-map level-ups show only in the hero panel.
+        this.effects.push({ kind: 'levelUp', side: e.side, x: e.at.x, y: e.at.y, level: e.level, start: now, duration: 1200 });
       } else if (e.type === 'heroDied') {
         this.particles.poof(e.x, e.y, SIDE_COLORS[e.side].main, true, now);
       } else if (e.type === 'heroSummoned') {

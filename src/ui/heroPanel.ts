@@ -105,7 +105,7 @@ export class HeroPanel {
     setText(this.level, `Lv ${hero.level}`);
     this.xpFill.style.width = `${levelProgress(hero) * 100}%`;
     this.xpFill.parentElement!.title =
-      hero.level >= HERO_RULES.maxLevel ? 'Max level' : `XP ${hero.xp} / ${HERO_RULES.xpToReach[hero.level + 1]}`;
+      hero.level >= HERO_RULES.maxLevel ? 'Max level' : `XP ${Math.floor(hero.xp)} / ${HERO_RULES.xpToReach[hero.level + 1]}`;
     this.hpFill.style.width = unit ? `${(unit.hp / unit.maxHp) * 100}%` : '0%';
     setText(this.hpText, unit ? `${Math.ceil(unit.hp)} / ${unit.maxHp}` : '');
 

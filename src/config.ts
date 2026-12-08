@@ -478,9 +478,14 @@ export const HERO_RULES = {
   activeLevel: 3,
   ultimateLevel: 6,
   /** Total XP needed to reach each level, indexed by level (index 0 unused, level 1 = 0 XP). */
-  xpToReach: [0, 0, 200, 500, 900, 1400, 2000, 2700, 3500, 4400, 5400],
-  /** A hero gains XP when an enemy dies within this distance of it, whoever got the kill. */
+  xpToReach: [0, 0, 280, 700, 1260, 1960, 2800, 3780, 4900, 6160, 7560],
+  /** A hero gains full XP when an enemy dies within this distance of it, whoever got the kill. */
   xpRadius: 150,
+  /**
+   * Share of the XP a hero gets for enemies dying anywhere else: farther away, on another lane, or while the
+   * hero is dead or not summoned yet. Keeps a hero on a quiet lane (or waiting to respawn) from falling far behind.
+   */
+  xpShareAway: 0.5,
   /** XP for an enemy unit or creep dying nearby = its gold bounty x this. */
   xpPerBountyGold: 2,
   /** XP for an enemy hero dying nearby. */

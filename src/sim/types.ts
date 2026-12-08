@@ -129,7 +129,8 @@ export type GameEvent =
   | { type: 'heroSummoned'; side: Side; lane: LaneId; x: number; y: number }
   /** A hero died. It can be summoned again from `respawnTick`. */
   | { type: 'heroDied'; side: Side; x: number; y: number; respawnTick: number }
-  | { type: 'heroLevelUp'; side: Side; level: number; x: number; y: number }
+  /** `at`: where the hero is, or null if it levelled up while dead or not summoned. */
+  | { type: 'heroLevelUp'; side: Side; level: number; at: Vec | null }
   /**
    * A hero cast an ability from (x, y). `points`: where it hit, in order (chain: the jump path).
    * `dirX`/`dirY`: unit vector it was aimed in (cone), else 0.
