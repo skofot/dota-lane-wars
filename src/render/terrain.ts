@@ -2,8 +2,9 @@ import { MAP, STRUCTURES } from '../config';
 import { BASE_POSITIONS, LANE_PATHS, pathLength, pointAlongPath, smoothPath } from '../sim/map';
 import { LANES, type Vec } from '../sim/types';
 
-// The painted map: grass, river, roads, bridges, paved plazas and scenery. All of it is static, so the
+// The painted map: grass, river, roads, bridges, paved plazas and rocks. All of it is static, so the
 // renderer draws it once per resize into an offscreen canvas and this file can afford lots of small shapes.
+// Trees and bushes are laid out here too, but drawn every frame by ambient.ts so they can sway.
 //
 // The look is cartoon-like: flat colours, one highlight, thick dark outlines, soft drop shadows.
 // Everything random comes from a fixed seed, so the map looks the same every game and every resize.
@@ -61,13 +62,13 @@ const SHADOW = 'rgba(20, 40, 10, 0.22)';
 const ROADS: Vec[][] = LANES.map((lane) => LANE_PATHS[0][lane]);
 
 /** River width, in world units. */
-const RIVER_W = 60;
+export const RIVER_W = 60;
 
 /**
  * The river runs from the top-left corner to the bottom-right one in a lazy meander. Like the roads it is
  * point-symmetric around the map centre (each control point's mirror is in the list), so neither side gets a nicer view.
  */
-const RIVER: Vec[] = smoothPath(
+export const RIVER: Vec[] = smoothPath(
   [
     { x: -40, y: -20 },
     { x: 150, y: 178 },
@@ -97,7 +98,7 @@ const TOWER_SPOTS: Vec[] = LANE_PATHS.flatMap((lanes) =>
 // Helpers ------------------------------------------------------------------------------------------
 
 /** Small seeded random number generator (mulberry32), local to the renderer. */
-function randomSource(seed: number): { next: () => number; between: (lo: number, hi: number) => number } {
+export function randomSource(seed: number): { next: () => number; between: (lo: number, hi: number) => number } {
   let a = seed >>> 0;
   const next = () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -162,7 +163,7 @@ function distanceTo(paths: Vec[][], x: number, y: number): number {
 }
 
 /** How far a point is from anything that must stay clear of scenery (roads, river, plazas, tower pads). */
-function clearance(x: number, y: number): number {
+export function clearance(x: number, y: number): number {
   const road = distanceTo(ROADS, x, y) - ROAD_W / 2;
   const river = distanceTo([RIVER], x, y) - RIVER_W / 2;
   const plaza = Math.min(...BASE_POSITIONS.map((b) => Math.hypot(b.x - x, b.y - y))) - PLAZA_R;
@@ -187,7 +188,7 @@ export function drawTerrain(ctx: CanvasRenderingContext2D): void {
   drawBridges(ctx);
   BASE_POSITIONS.forEach((b) => drawPaving(ctx, b.x, b.y, PLAZA_R, 3));
   TOWER_SPOTS.forEach((t) => drawPaving(ctx, t.x, t.y, PAD_R, 1));
-  drawScenery(ctx);
+  drawRocks(ctx);
   ctx.restore();
 
   // Frame around the map.
@@ -403,14 +404,29 @@ function drawPaving(ctx: CanvasRenderingContext2D, x: number, y: number, r: numb
   }
 }
 
-type Prop = { kind: 'tree' | 'bush' | 'rock'; x: number; y: number; r: number; seed: number };
+/** A piece of scenery. Trees and bushes carry their leaf clusters as [dx, dy, radius] lobes. */
+export interface Prop {
+  kind: 'tree' | 'bush' | 'rock';
+  x: number;
+  y: number;
+  r: number;
+  seed: number;
+  lobes: [number, number, number][];
+}
 
-/** Trees in clumps, bushes and rocks, kept off the roads, river and plazas. Drawn back to front. */
-function drawScenery(ctx: CanvasRenderingContext2D): void {
+let sceneryCache: Prop[] | null = null;
+
+/** Trees in clumps, bushes and rocks, kept off the roads, river and plazas, sorted back to front. Worked out once. */
+export function scenery(): Prop[] {
+  if (sceneryCache) return sceneryCache;
   const { next, between } = randomSource(42);
   const props: Prop[] = [];
   const fits = (x: number, y: number, r: number, overlap: number) =>
     clearance(x, y) > r + 4 && props.every((p) => Math.hypot(p.x - x, p.y - y) > (p.r + r) * overlap);
+  const add = (kind: Prop['kind'], x: number, y: number, r: number) => {
+    const seed = next();
+    props.push({ kind, x, y, r, seed, lobes: kind === 'tree' ? treeLobes(r, seed) : kind === 'bush' ? bushLobes(r) : [] });
+  };
 
   // Woods: clumps of trees, with a bush or two at their edges.
   for (let c = 0; c < 60 && props.length < 160; c++) {
@@ -422,13 +438,13 @@ function drawScenery(ctx: CanvasRenderingContext2D): void {
       const r = between(11, 17);
       const x = cx + between(-48, 48);
       const y = cy + between(-40, 40);
-      if (fits(x, y, r, 0.75)) props.push({ kind: 'tree', x, y, r, seed: next() });
+      if (fits(x, y, r, 0.75)) add('tree', x, y, r);
     }
     for (let b = 0; b < 2; b++) {
       const r = between(6, 9);
       const x = cx + between(-60, 60);
       const y = cy + between(-50, 50);
-      if (fits(x, y, r, 1)) props.push({ kind: 'bush', x, y, r, seed: next() });
+      if (fits(x, y, r, 1)) add('bush', x, y, r);
     }
   }
 
@@ -438,56 +454,69 @@ function drawScenery(ctx: CanvasRenderingContext2D): void {
     const r = kind === 'bush' ? between(6, 10) : between(4, 9);
     const x = between(0, S);
     const y = between(0, S);
-    if (fits(x, y, r, 1.1)) props.push({ kind, x, y, r, seed: next() });
+    if (fits(x, y, r, 1.1)) add(kind, x, y, r);
   }
 
   props.sort((a, b) => a.y - b.y);
-  for (const p of props) {
-    if (p.kind === 'tree') drawTree(ctx, p);
-    else if (p.kind === 'bush') drawBush(ctx, p);
-    else drawRock(ctx, p);
-  }
+  sceneryCache = props;
+  return props;
 }
 
-/** A cartoon tree seen from above: a cloud of round leaf clusters with a highlight, over a soft shadow. */
-function drawTree(ctx: CanvasRenderingContext2D, p: Prop): void {
-  const { between } = randomSource(Math.floor(p.seed * 1e9));
-  const { x, y, r } = p;
+function treeLobes(r: number, seed: number): [number, number, number][] {
+  const { between } = randomSource(Math.floor(seed * 1e9));
   const lobes: [number, number, number][] = [[0, 0, r * 0.75]];
   for (let k = 0; k < 4; k++) {
     const a = (k / 4) * Math.PI * 2 + between(-0.4, 0.4);
     lobes.push([Math.cos(a) * r * 0.45, Math.sin(a) * r * 0.4, r * between(0.5, 0.62)]);
   }
-
-  ctx.fillStyle = SHADOW;
-  blob(ctx, x + r * 0.3, y + r * 0.45, r * 1.05, r * 0.8);
-  ctx.fillStyle = OUTLINE;
-  for (const [dx, dy, lr] of lobes) circle(ctx, x + dx, y + dy, lr + 2.2);
-  ctx.fillStyle = '#3e8a2f';
-  for (const [dx, dy, lr] of lobes) circle(ctx, x + dx, y + dy, lr);
-  ctx.fillStyle = '#58a83f';
-  for (const [dx, dy, lr] of lobes) circle(ctx, x + dx - lr * 0.18, y + dy - lr * 0.22, lr * 0.62);
-  ctx.fillStyle = 'rgba(190, 240, 140, 0.55)';
-  circle(ctx, x - r * 0.3, y - r * 0.35, r * 0.18);
+  return lobes;
 }
 
-/** A small round bush, sometimes with berries. */
-function drawBush(ctx: CanvasRenderingContext2D, p: Prop): void {
-  const { x, y, r } = p;
-  const lobes: [number, number, number][] = [
+function bushLobes(r: number): [number, number, number][] {
+  return [
     [-r * 0.4, 0, r * 0.65],
     [r * 0.4, r * 0.05, r * 0.6],
     [0, -r * 0.3, r * 0.6],
   ];
+}
+
+/** Rocks never move, so they're part of the static background. Trees and bushes sway: see ambient.ts. */
+function drawRocks(ctx: CanvasRenderingContext2D): void {
+  for (const p of scenery()) if (p.kind === 'rock') drawRock(ctx, p);
+}
+
+const PLANT_COLORS = {
+  tree: { body: '#3e8a2f', light: '#58a83f', outline: 2.2 },
+  bush: { body: '#4c9a36', light: '#6cbb4c', outline: 2 },
+};
+
+/**
+ * A tree or bush seen from above: a cloud of round leaf clusters with a highlight, over a soft shadow.
+ * `swayX` / `swayY` shift the leaves (not the shadow), so plants can move in the wind.
+ */
+export function drawPlant(ctx: CanvasRenderingContext2D, p: Prop, swayX = 0, swayY = 0): void {
+  if (p.kind === 'rock') return;
+  const colors = PLANT_COLORS[p.kind];
+  const { r } = p;
+  const x = p.x + swayX;
+  const y = p.y + swayY;
+
   ctx.fillStyle = SHADOW;
-  blob(ctx, x + 2, y + r * 0.5, r * 1.1, r * 0.6);
+  if (p.kind === 'tree') blob(ctx, p.x + r * 0.3, p.y + r * 0.45, r * 1.05, r * 0.8);
+  else blob(ctx, p.x + 2, p.y + r * 0.5, r * 1.1, r * 0.6);
   ctx.fillStyle = OUTLINE;
-  for (const [dx, dy, lr] of lobes) circle(ctx, x + dx, y + dy, lr + 2);
-  ctx.fillStyle = '#4c9a36';
-  for (const [dx, dy, lr] of lobes) circle(ctx, x + dx, y + dy, lr);
-  ctx.fillStyle = '#6cbb4c';
-  for (const [dx, dy, lr] of lobes) circle(ctx, x + dx - lr * 0.2, y + dy - lr * 0.25, lr * 0.5);
-  if (p.seed < 0.3) {
+  for (const [dx, dy, lr] of p.lobes) circle(ctx, x + dx, y + dy, lr + colors.outline);
+  ctx.fillStyle = colors.body;
+  for (const [dx, dy, lr] of p.lobes) circle(ctx, x + dx, y + dy, lr);
+  ctx.fillStyle = colors.light;
+  const shine = p.kind === 'tree' ? 0.62 : 0.5;
+  for (const [dx, dy, lr] of p.lobes) circle(ctx, x + dx - lr * 0.18, y + dy - lr * 0.22, lr * shine);
+
+  if (p.kind === 'tree') {
+    ctx.fillStyle = 'rgba(190, 240, 140, 0.55)';
+    circle(ctx, x - r * 0.3, y - r * 0.35, r * 0.18);
+  } else if (p.seed < 0.3) {
+    // Berries.
     ctx.fillStyle = '#e0414a';
     circle(ctx, x - r * 0.3, y + r * 0.1, 1.6);
     circle(ctx, x + r * 0.35, y - r * 0.1, 1.6);

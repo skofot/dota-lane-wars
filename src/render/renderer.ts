@@ -2,6 +2,8 @@ import { HEROES, MAP, SIM, SPELLS, type HeroId, type SpellId } from '../config';
 import { drawUnitShape } from './unitShapes';
 import { drawTerrain } from './terrain';
 import { drawAncient, drawRubble, drawTower } from './structures';
+import { Ambient } from './ambient';
+import { Particles } from './particles';
 import { isVulnerable } from '../sim/combat';
 import { isHeroType } from '../sim/heroes';
 import { areaStats } from '../sim/spells';
@@ -57,6 +59,10 @@ const UNIT_DRAW_SCALE = 1.35;
 /** Lane-selection chevrons: distance apart and speed, in world units and world units per second. */
 const CHEVRON_SPACING = 46;
 const CHEVRON_SPEED = 40;
+/** How long an arrow takes to fly, in ms; its impact lands when it arrives. */
+const SHOT_MS = 180;
+/** Minimum ms between dust puffs from one walking unit. */
+const DUST_INTERVAL_MS = 170;
 
 
 export interface RenderOptions {
@@ -76,6 +82,12 @@ export class Renderer {
   private offsetY = 0;
   private background: HTMLCanvasElement | null = null;
   private effects: Effect[] = [];
+  private ambient = new Ambient();
+  private particles = new Particles();
+  /** When each unit last kicked up dust (ms), so walkers puff at a steady pace. */
+  private lastDust = new Map<number, number>();
+  /** Screen shake from big explosions: strength in world units, fading out by `shakeUntil` (ms). */
+  private shake = { strength: 0, start: 0, until: 0 };
 
   constructor(private canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext('2d');
@@ -108,17 +120,23 @@ export class Renderer {
     if (!this.background) this.background = this.buildBackground();
     ctx.drawImage(this.background, 0, 0);
 
-    // From here on, draw in world coordinates.
-    ctx.setTransform(this.scale, 0, 0, this.scale, this.offsetX, this.offsetY);
+    // From here on, draw in world coordinates (nudged while the screen shakes).
+    const ms = performance.now();
+    const { dx, dy } = this.shakeOffset(ms);
+    ctx.setTransform(this.scale, 0, 0, this.scale, this.offsetX + dx * this.scale, this.offsetY + dy * this.scale);
 
+    this.ambient.drawGround(ctx, ms);
+    this.ambient.drawPlants(ctx, ms);
     this.drawSelectedLane(opts.localSide, opts.selectedLane);
     for (const s of state.structures) this.drawStructure(s, isVulnerable(state, s));
     // Spell areas lie on the ground under the units; their rim is drawn over them so it stays readable.
     const now = state.tick + opts.alpha;
     for (const sp of state.spells) this.drawSpellArea(sp, now, 'ground');
+    for (const u of state.units) this.kickUpDust(u, opts.alpha, ms);
     for (const u of state.units) this.drawUnit(u, opts.alpha);
     for (const sp of state.spells) this.drawSpellArea(sp, now, 'rim');
-    this.drawEffects(performance.now());
+    this.particles.draw(ctx, ms);
+    this.drawEffects(ms);
     if (opts.aim) this.drawAim(opts.aim, opts.localSide);
     for (const s of state.structures) {
       if (s.alive) this.drawHealthBar(s.x, s.y - s.radius - 8, s.radius * 2, s.hp, s.maxHp, s.side);
@@ -134,6 +152,33 @@ export class Renderer {
         this.drawHealthBar(x, y - r - 7, r * 2.2, u.hp, u.maxHp, u.side);
       }
     }
+    this.ambient.drawSky(ctx, ms);
+  }
+
+  /** Walking units leave little puffs of dust behind them. */
+  private kickUpDust(u: Unit, alpha: number, ms: number): void {
+    if (u.x === u.prevX && u.y === u.prevY) return;
+    const last = this.lastDust.get(u.id) ?? 0;
+    if (ms - last < DUST_INTERVAL_MS) return;
+    this.lastDust.set(u.id, ms);
+    const { x, y } = lerpPos(u, alpha);
+    this.particles.dust(x, y + u.radius * UNIT_DRAW_SCALE * 0.6, ms);
+    // Forget units that have been still or gone a while, so the map doesn't grow forever.
+    if (this.lastDust.size > 400) {
+      for (const [id, t] of this.lastDust) if (ms - t > 2000) this.lastDust.delete(id);
+    }
+  }
+
+  private startShake(strength: number, ms: number, duration: number): void {
+    if (strength < this.shake.strength && ms < this.shake.until) return;
+    this.shake = { strength, start: ms, until: ms + duration };
+  }
+
+  private shakeOffset(ms: number): { dx: number; dy: number } {
+    if (ms >= this.shake.until) return { dx: 0, dy: 0 };
+    const fade = (this.shake.until - ms) / (this.shake.until - this.shake.start);
+    const s = this.shake.strength * fade;
+    return { dx: Math.sin(ms * 0.09) * s, dy: Math.cos(ms * 0.113) * s };
   }
 
   /** Turns sim events into short-lived visual effects. Call with each tick's events. */
@@ -141,24 +186,34 @@ export class Renderer {
     const now = performance.now();
     for (const e of events) {
       if (e.type === 'attack') {
-        this.effects.push(e.ranged ? { ...e, kind: 'shot', start: now, duration: 180 } : { ...e, kind: 'hit', start: now, duration: 140 });
+        // Arrows fly for SHOT_MS and land with an impact; melee blows land at once.
+        if (e.ranged) this.effects.push({ ...e, kind: 'shot', start: now, duration: SHOT_MS });
+        this.particles.impact(e.toX, e.toY, SIDE_COLORS[e.side].light, !!e.crit, e.ranged ? now + SHOT_MS : now);
         if (e.crit) this.effects.push({ kind: 'crit', side: e.side, x: e.toX, y: e.toY, start: now, duration: 700 });
       } else if (e.type === 'heroAbility' && e.ability === 'ultimate') {
         this.effects.push({ kind: 'heroUltimate', side: e.side, hero: e.hero, x: e.x, y: e.y, points: e.points, start: now, duration: 1100 });
+        this.particles.ring(e.x, e.y, HERO_ACTIVE_COLORS[e.hero], 12, 70, 650, now);
       } else if (e.type === 'heroAbility') {
         this.effects.push({
           kind: 'heroActive', side: e.side, hero: e.hero, x: e.x, y: e.y, dirX: e.dirX, dirY: e.dirY,
           points: e.points, jitter: e.points.map(() => (Math.random() - 0.5) * 16), start: now, duration: 500,
         });
+        // Every enemy it struck gets its own impact.
+        for (const p of e.points) this.particles.impact(p.x, p.y, HERO_ACTIVE_COLORS[e.hero], false, now);
       } else if (e.type === 'death') {
         const big = e.kind !== 'unit';
-        this.effects.push({ kind: 'death', side: e.side, x: e.x, y: e.y, big, start: now, duration: big ? 900 : 380 });
+        this.particles.poof(e.x, e.y, SIDE_COLORS[e.side].main, big, now);
+        if (big) this.startShake(e.kind === 'ancient' ? 9 : 4, now, e.kind === 'ancient' ? 700 : 350);
       } else if (e.type === 'heroLevelUp') {
         this.effects.push({ kind: 'levelUp', side: e.side, x: e.x, y: e.y, level: e.level, start: now, duration: 1200 });
-      } else if (e.type === 'heroDied' || e.type === 'heroSummoned') {
-        this.effects.push({ kind: 'death', side: e.side, x: e.x, y: e.y, big: true, start: now, duration: 700 });
+      } else if (e.type === 'heroDied') {
+        this.particles.poof(e.x, e.y, SIDE_COLORS[e.side].main, true, now);
+      } else if (e.type === 'heroSummoned') {
+        // Arrives in a flash of team colour.
+        this.particles.burst(e.x, e.y, 34, SIDE_COLORS[e.side].light, now);
       } else if (e.type === 'spellLanded') {
         this.effects.push({ kind: 'spell', side: e.side, source: e.source, x: e.x, y: e.y, start: now, duration: 550 });
+        this.particles.burst(e.x, e.y, areaStats(e.source).radius, areaColor(e.source), now);
       } else if (e.type === 'bounty' && e.side === localSide) {
         this.effects.push({ kind: 'gold', side: e.side, x: e.x, y: e.y, amount: e.amount, start: now, duration: 900 });
       }
@@ -167,6 +222,9 @@ export class Renderer {
 
   clearEffects(): void {
     this.effects = [];
+    this.particles.clear();
+    this.lastDust.clear();
+    this.shake.until = 0;
   }
 
   /** Converts a mouse position (client pixels) to world coordinates. */
@@ -442,40 +500,21 @@ export class Renderer {
 
     for (const fx of this.effects) {
       const t = (now - fx.start) / fx.duration; // 0 -> 1
-      const color = SIDE_COLORS[fx.side].main;
 
       if (fx.kind === 'shot') {
-        // A bolt flying from the shooter to where the target stood.
+        // An arrow flying from the shooter to where the target stood, on a slight arc.
         const x = fx.fromX + (fx.toX - fx.fromX) * t;
-        const y = fx.fromY + (fx.toY - fx.fromY) * t;
-        const tail = Math.max(0, t - 0.25);
-        ctx.strokeStyle = color;
-        ctx.globalAlpha = 0.6;
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(fx.fromX + (fx.toX - fx.fromX) * tail, fx.fromY + (fx.toY - fx.fromY) * tail);
-        ctx.lineTo(x, y);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = '#fff6d8';
-        ctx.beginPath();
-        ctx.arc(x, y, 3, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (fx.kind === 'hit') {
-        // A quick flash on the target.
-        ctx.globalAlpha = 1 - t;
-        ctx.fillStyle = '#fff6d8';
-        ctx.beginPath();
-        ctx.arc(fx.toX, fx.toY, 5 + t * 5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.globalAlpha = 1;
+        const y = fx.fromY + (fx.toY - fx.fromY) * t - Math.sin(t * Math.PI) * 10;
+        // Point along the direction of travel (the arc's slope).
+        const angle = Math.atan2(fx.toY - fx.fromY - Math.cos(t * Math.PI) * 10 * Math.PI, fx.toX - fx.fromX);
+        this.drawArrow(x, y, angle, SIDE_COLORS[fx.side].light);
       } else if (fx.kind === 'crit') {
         // "Crit!" popping up in red.
         ctx.globalAlpha = 1 - t * t;
         ctx.fillStyle = '#ff5a4d';
         ctx.strokeStyle = '#000';
         ctx.lineWidth = 3;
-        ctx.font = `bold ${12 + (1 - t) * 4}px "Segoe UI", sans-serif`;
+        ctx.font = `800 ${12 + (1 - t) * 4}px "Segoe UI", sans-serif`;
         ctx.textAlign = 'center';
         const y = fx.y - 14 - t * 16;
         ctx.strokeText('Crit!', fx.x, y);
@@ -495,50 +534,67 @@ export class Renderer {
         ctx.stroke();
         ctx.fillStyle = '#ffd34d';
         ctx.strokeStyle = '#000';
-        ctx.font = 'bold 14px "Segoe UI", sans-serif';
         ctx.textAlign = 'center';
+        ctx.font = '800 14px "Segoe UI", sans-serif';
         const y = fx.y - 26 - t * 26;
         ctx.strokeText(`Level ${fx.level}`, fx.x, y);
         ctx.fillText(`Level ${fx.level}`, fx.x, y);
         ctx.globalAlpha = 1;
       } else if (fx.kind === 'spell') {
-        // Impact: a bright flash filling the area, then a ring bursting outward.
+        // Impact: a bright flash filling the area.
         const r = areaStats(fx.source).radius;
         ctx.globalAlpha = 0.55 * (1 - t);
         ctx.fillStyle = areaColor(fx.source);
         ctx.beginPath();
         ctx.arc(fx.x, fx.y, r, 0, Math.PI * 2);
         ctx.fill();
-        ctx.globalAlpha = 1 - t;
-        ctx.strokeStyle = '#fff6d8';
-        ctx.lineWidth = 4 * (1 - t) + 1;
-        ctx.beginPath();
-        ctx.arc(fx.x, fx.y, r * (1 + t * 0.35), 0, Math.PI * 2);
-        ctx.stroke();
         ctx.globalAlpha = 1;
+        // The ring and sparkles come from the particle burst (see addEvents).
       } else if (fx.kind === 'gold') {
         // "+4" floating up and fading out.
         ctx.globalAlpha = 1 - t * t;
         ctx.fillStyle = '#ffd34d';
         ctx.strokeStyle = '#000';
         ctx.lineWidth = 3;
-        ctx.font = 'bold 13px "Segoe UI", sans-serif';
         ctx.textAlign = 'center';
+        ctx.font = '800 13px "Segoe UI", sans-serif';
         const y = fx.y - 12 - t * 22;
         ctx.strokeText(`+${fx.amount}`, fx.x, y);
         ctx.fillText(`+${fx.amount}`, fx.x, y);
         ctx.globalAlpha = 1;
-      } else {
-        // An expanding, fading ring.
-        ctx.globalAlpha = 1 - t;
-        ctx.strokeStyle = color;
-        ctx.lineWidth = fx.big ? 5 : 2;
-        ctx.beginPath();
-        ctx.arc(fx.x, fx.y, (fx.big ? 20 : 6) + t * (fx.big ? 70 : 16), 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
       }
     }
+  }
+
+  /** A cartoon arrow: dark outline, light shaft, white head. */
+  private drawArrow(x: number, y: number, angle: number, color: string): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.lineCap = 'round';
+    for (const [w, c] of [
+      [4.2, '#141414'],
+      [2, color],
+    ] as const) {
+      ctx.strokeStyle = c;
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(-9, 0);
+      ctx.lineTo(2, 0);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#141414';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(6, 0);
+    ctx.lineTo(0, -3.2);
+    ctx.lineTo(0, 3.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
 
   /** The moment a hero's active fires: shockwave (slam), wedge (cone) or lightning (chain). */
@@ -655,8 +711,6 @@ interface EffectTiming {
 }
 type Effect =
   | (EffectTiming & { kind: 'shot'; side: Side; fromX: number; fromY: number; toX: number; toY: number })
-  | (EffectTiming & { kind: 'hit'; side: Side; fromX: number; fromY: number; toX: number; toY: number })
-  | (EffectTiming & { kind: 'death'; side: Side; x: number; y: number; big: boolean })
   | (EffectTiming & { kind: 'gold'; side: Side; x: number; y: number; amount: number })
   | (EffectTiming & { kind: 'spell'; side: Side; source: AreaSource; x: number; y: number })
   | (EffectTiming & { kind: 'levelUp'; side: Side; x: number; y: number; level: number })
