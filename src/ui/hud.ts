@@ -1,7 +1,5 @@
 import {
   ECONOMY,
-  HEROES,
-  SIM,
   SPELL_ORDER,
   SPELLS,
   TIER_UNLOCKS,
@@ -16,10 +14,11 @@ import {
 } from '../config';
 import { SIDE_COLORS } from '../render/renderer';
 import { drawIcon } from '../render/unitShapes';
-import { heroUnit, levelProgress } from '../sim/heroes';
 import type { Command } from '../sim/commands';
 import { gameSeconds, secondsToPayout, secondsToWave } from '../sim/sim';
 import { spellCooldownLeft, spellCost } from '../sim/spells';
+import { el, formatTime, keepFocusOnGame, restartAnimation, setText } from './dom';
+import { EnemyHeroBadge, HeroPanel } from './heroPanel';
 import {
   enemyOf,
   LANE_NAMES,
@@ -61,15 +60,8 @@ export class Hud {
   private laneButtons: HTMLButtonElement[] = [];
   private unitCards = new Map<UnitTypeId, HTMLButtonElement>();
   private spellCards = new Map<SpellId, HTMLButtonElement>();
-  private hero = {
-    portrait: document.createElement('canvas'),
-    name: document.createElement('span'),
-    level: document.createElement('span'),
-    xpFill: document.createElement('div'),
-    hpFill: document.createElement('div'),
-    hpText: document.createElement('span'),
-    summon: document.createElement('button'),
-  };
+  private heroPanel: HeroPanel;
+  private enemyHero: EnemyHeroBadge;
   /** One container of structure pips per side: [your side, enemy side]. */
   private structurePanels = [el('#structures-you'), el('#structures-enemy')];
   /** Last HTML written per panel, so the DOM is only touched when something changed. */
@@ -123,7 +115,8 @@ export class Hud {
       });
     }
 
-    this.buildHeroPanel(callbacks);
+    this.heroPanel = new HeroPanel(localSide, callbacks);
+    this.enemyHero = new EnemyHeroBadge(enemyOf(localSide));
 
     const spellBox = el('#spells');
     SPELL_ORDER.forEach((id, i) => {
@@ -162,7 +155,8 @@ export class Hud {
     }
     for (const [tier, tab] of this.tierTabs) this.updateTierTab(tab, tier, me.tier, me.gold, now, shownTier);
     for (const [id, card] of this.spellCards) this.updateSpellCard(card, state, id, targeting === id);
-    this.updateHeroPanel(state, selectedLane);
+    this.heroPanel.update(state, selectedLane);
+    this.enemyHero.update(state);
 
     this.renderStructures(this.structurePanels[0], state, this.localSide);
     this.renderStructures(this.structurePanels[1], state, enemyOf(this.localSide));
@@ -183,7 +177,7 @@ export class Hud {
         target = this.spellCards.get(command.spell);
         break;
       case 'summonHero':
-        target = this.hero.summon;
+        target = this.heroPanel.summon;
         break;
     }
     if (target) restartAnimation(target, 'flash');
@@ -217,56 +211,10 @@ export class Hud {
         '. Unlocking gives no income.';
   }
 
-  /** Shows the picked hero's name and portrait. Call when a game starts. */
-  setHero(id: HeroId): void {
-    this.hero.name.textContent = HEROES[id].name;
-    drawIcon(this.hero.portrait, id, 40, 12, SIDE_COLORS[this.localSide].main);
-  }
-
-  /** Portrait, name, level, XP and HP bars, and the summon button (H). */
-  private buildHeroPanel(callbacks: HudCallbacks): void {
-    const h = this.hero;
-    const panel = el('#hero-panel');
-    h.portrait.className = 'hero-portrait';
-    h.portrait.width = h.portrait.height = 40; // real size and art are set in setHero
-    h.portrait.style.width = h.portrait.style.height = '40px';
-    h.name.className = 'hero-name';
-    h.level.className = 'hero-level';
-    h.hpText.className = 'hero-hp-text';
-    h.summon.className = 'hero-summon';
-    h.summon.addEventListener('click', () => callbacks.onSummon());
-    keepFocusOnGame(h.summon);
-
-    const info = document.createElement('div');
-    info.className = 'hero-info';
-    const title = document.createElement('div');
-    title.className = 'hero-title';
-    title.append(h.name, h.level);
-    const xpBar = bar('hero-xp', h.xpFill);
-    xpBar.title = 'Experience: from enemies dying near your hero';
-    const hpBar = bar('hero-hp', h.hpFill);
-    hpBar.append(h.hpText);
-    info.append(title, xpBar, hpBar);
-    panel.append(h.portrait, info, h.summon);
-  }
-
-  private updateHeroPanel(state: GameState, selectedLane: LaneId): void {
-    const h = this.hero;
-    const hero = state.players[this.localSide].hero;
-    const unit = heroUnit(state, this.localSide);
-    setText(h.level, `Lv ${hero.level}`);
-    h.xpFill.style.width = `${levelProgress(hero) * 100}%`;
-    h.hpFill.style.width = unit ? `${(unit.hp / unit.maxHp) * 100}%` : '0%';
-    setText(h.hpText, unit ? `${Math.ceil(unit.hp)} / ${unit.maxHp}` : '');
-
-    const waitSeconds = Math.max(0, (hero.readyTick - state.tick) / SIM.tickRate);
-    let label: string;
-    if (unit) label = `On ${LANE_NAMES[unit.lane]}`;
-    else if (waitSeconds > 0) label = `Respawn ${Math.ceil(waitSeconds)}s`;
-    else label = `<kbd>H</kbd> Summon ${LANE_NAMES[selectedLane]}`;
-    if (h.summon.innerHTML !== label) h.summon.innerHTML = label;
-    h.summon.classList.toggle('ready', !unit && waitSeconds === 0);
-    h.summon.disabled = false; // stays clickable so a refused summon still flashes
+  /** Shows both heroes. Call when a game starts. `heroes` is indexed by Side. */
+  setHeroes(heroes: readonly HeroId[]): void {
+    this.heroPanel.setHero(heroes[this.localSide]);
+    this.enemyHero.setHero(heroes[enemyOf(this.localSide)]);
   }
 
   /** Cost (which rises over time), a shade that drains as the cooldown runs out, and the seconds left. */
@@ -310,43 +258,6 @@ export class Hud {
   }
 }
 
-/** A thin bar: a track with a fill whose width the caller sets. */
-function bar(className: string, fill: HTMLElement): HTMLElement {
-  const track = document.createElement('div');
-  track.className = `hero-bar ${className}`;
-  fill.className = 'hero-bar-fill';
-  track.append(fill);
-  return track;
-}
-
-/** Seconds as m:ss. */
-function formatTime(seconds: number): string {
-  const s = Math.floor(seconds);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
-
-/** Only touches the DOM when the text actually changes. */
-function setText(node: Element, text: string): void {
-  if (node.textContent !== text) node.textContent = text;
-}
-
-function restartAnimation(node: HTMLElement, className: string): void {
-  node.classList.remove(className);
-  void node.offsetWidth; // forces a reflow so the CSS animation plays again
-  node.classList.add(className);
-}
-
-/** Stops buttons taking keyboard focus on click, so Space/Enter don't re-trigger the last button clicked. */
-function keepFocusOnGame(button: HTMLButtonElement): void {
-  button.addEventListener('mousedown', (e) => e.preventDefault());
-}
-
 function pct(s: Structure): number {
   return Math.round((s.hp / s.maxHp) * 100);
-}
-
-function el(selector: string): HTMLElement {
-  const node = document.querySelector<HTMLElement>(selector);
-  if (!node) throw new Error(`HUD element ${selector} missing from index.html`);
-  return node;
 }

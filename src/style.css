@@ -786,3 +786,113 @@ button {
   border-color: var(--gold);
   box-shadow: 0 0 8px rgba(255, 211, 77, 0.3);
 }
+
+.hero-attrs {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-attr.primary {
+  color: var(--gold);
+}
+
+/* Ability tiles: passive, active (level 3), ultimate (level 6). Display only: abilities cast themselves. */
+.hero-abilities {
+  display: flex;
+  gap: 5px;
+}
+
+.ability-tile {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  background: #22222a;
+  border: 1px solid #4a4a56;
+  border-radius: 5px;
+  cursor: help;
+}
+
+.ability-tile.ultimate {
+  border-color: #b28bff;
+}
+
+.ability-glyph {
+  position: absolute;
+  inset: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 25px;
+  text-align: center;
+  color: var(--text);
+}
+
+.ability-tile.locked .ability-glyph {
+  color: #4a4a56;
+}
+
+.ability-tile.locked {
+  background: #131317;
+  border-style: dashed;
+}
+
+.ability-shade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.ability-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 1px;
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+  color: #fff;
+  text-shadow: 0 0 2px #000;
+}
+
+.ability-tile.locked .ability-label {
+  color: var(--muted);
+}
+
+/* --- Enemy hero badge (top bar) ------------------------------------------------ */
+
+#enemy-hero {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  background: #17171c;
+  border: 1px solid #3a2424;
+  border-radius: 6px;
+}
+
+.enemy-hero-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 150px;
+}
+
+.enemy-hero-name {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.enemy-hero-status {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.enemy-hero-status.dead {
+  color: var(--dark);
+}

@@ -186,7 +186,7 @@ function startGame(hero: HeroId): void {
   shownTier = 1;
   aiming = null;
   ai = new AiPlayer(enemyOf(LOCAL_SIDE), difficulty, aiSeed);
-  hud.setHero(hero);
+  hud.setHeroes(heroes);
   renderer.clearEffects();
   gameOver.hidden = true;
   heroPick.hide();
