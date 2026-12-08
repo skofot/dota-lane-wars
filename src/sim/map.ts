@@ -68,10 +68,10 @@ function catmullRom(p0: Vec, p1: Vec, p2: Vec, p3: Vec, t: number): Vec {
 }
 
 /**
- * A smooth path through the control points, as evenly spaced waypoints (about WAYPOINT_SPACING apart)
+ * A smooth path through the control points, as evenly spaced points (about `spacing` apart)
  * from the first control point to the last. Even spacing makes a path and its mirror image line up point for point.
  */
-function smoothPath(control: Vec[]): Vec[] {
+export function smoothPath(control: Vec[], spacing = WAYPOINT_SPACING): Vec[] {
   const at = (i: number) => control[Math.max(0, Math.min(control.length - 1, i))];
 
   // Fine samples along the curve, with the distance travelled to reach each one.
@@ -88,7 +88,7 @@ function smoothPath(control: Vec[]): Vec[] {
 
   // Pick waypoints at equal distances along the fine samples.
   const total = travelled[travelled.length - 1];
-  const count = Math.max(1, Math.round(total / WAYPOINT_SPACING));
+  const count = Math.max(1, Math.round(total / spacing));
   const out: Vec[] = [{ ...control[0] }];
   let j = 1;
   for (let k = 1; k < count; k++) {

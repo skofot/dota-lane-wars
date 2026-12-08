@@ -1,11 +1,11 @@
 import { HEROES, MAP, SIM, SPELLS, type HeroId, type SpellId } from '../config';
 import { drawUnitShape, polygon } from './unitShapes';
-import { drawRoads } from './terrain';
+import { drawTerrain } from './terrain';
 import { isVulnerable } from '../sim/combat';
 import { isHeroType } from '../sim/heroes';
 import { areaStats } from '../sim/spells';
-import { BASE_POSITIONS, LANE_PATHS } from '../sim/map';
-import { LANES, type GameEvent, type GameState, type ActiveSpell, type AreaSource, type LaneId, type Side, type Vec, type Structure, type Unit } from '../sim/types';
+import { LANE_PATHS } from '../sim/map';
+import { type GameEvent, type GameState, type ActiveSpell, type AreaSource, type LaneId, type Side, type Vec, type Structure, type Unit } from '../sim/types';
 
 // Draws the game state. Reads the state, never changes it.
 
@@ -169,55 +169,14 @@ export class Renderer {
     };
   }
 
-  /** Static parts of the map (ground, river, lanes, bases), drawn once to an offscreen canvas. */
+  /** Static parts of the map (see terrain.ts), drawn once to an offscreen canvas. */
   private buildBackground(): HTMLCanvasElement {
     const bg = document.createElement('canvas');
     bg.width = this.canvas.width;
     bg.height = this.canvas.height;
     const ctx = bg.getContext('2d')!;
     ctx.setTransform(this.scale, 0, 0, this.scale, this.offsetX, this.offsetY);
-    const S = MAP.size;
-
-    // Ground: green-tinted at Light's corner, red-tinted at Dark's.
-    const ground = ctx.createLinearGradient(0, S, S, 0);
-    ground.addColorStop(0, '#16261a');
-    ground.addColorStop(0.5, '#15171a');
-    ground.addColorStop(1, '#2a1616');
-    ctx.fillStyle = ground;
-    ctx.fillRect(0, 0, S, S);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 0, S, S);
-    ctx.clip();
-
-    // River, from top-left to bottom-right.
-    ctx.strokeStyle = '#13283a';
-    ctx.lineWidth = 70;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(S, S);
-    ctx.stroke();
-
-    // Lanes: worn dirt roads.
-    drawRoads(ctx, LANES.map((lane) => LANE_PATHS[0][lane]));
-
-    // Base areas.
-    BASE_POSITIONS.forEach((pos, side) => {
-      const grad = ctx.createRadialGradient(pos.x, pos.y, 10, pos.x, pos.y, MAP.baseRadius);
-      grad.addColorStop(0, SIDE_COLORS[side].glow);
-      grad.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(pos.x, pos.y, MAP.baseRadius, 0, Math.PI * 2);
-      ctx.fill();
-    });
-    ctx.restore();
-
-    // Map border.
-    ctx.strokeStyle = '#000';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(0, 0, S, S);
+    drawTerrain(ctx);
     return bg;
   }
 
