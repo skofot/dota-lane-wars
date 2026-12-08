@@ -209,14 +209,24 @@ export const STRUCTURES: {
  * Spells are gold sinks: they cost gold, give no income, and each has its own cooldown per side.
  * They affect units only, unless the spell says otherwise.
  */
-export type SpellId = 'lightStrike';
+export type SpellId = 'lightStrike' | 'frostField' | 'handOfGod' | 'battleRage';
 /** Spell bar order; hotkeys A/S/D/F cast these. */
-export const SPELL_ORDER: readonly SpellId[] = ['lightStrike'];
+export const SPELL_ORDER: readonly SpellId[] = ['lightStrike', 'frostField', 'handOfGod', 'battleRage'];
 
 /** What a spell does when it lands. One variant per kind of effect. */
 export type SpellEffect =
-  /** Damage to enemy units in the radius: flat + a share of each unit's max HP. Ignores armor. */
-  { kind: 'damage'; flat: number; maxHpFraction: number };
+  /** Damage to enemy units in the area: flat + a share of each unit's max HP. Ignores armor. */
+  | { kind: 'damage'; flat: number; maxHpFraction: number }
+  /**
+   * Heals own units in the area (flat + a share of max HP) and repairs own towers in the area
+   * (a share of their max HP). Never the Ancient, never a destroyed tower. Nobody goes over max HP.
+   */
+  | { kind: 'heal'; flat: number; maxHpFraction: number; towerFraction: number }
+  /**
+   * A temporary speed change on units in the area. Multipliers: 0.6 = 40% slower, 1.25 = 25% faster.
+   * `duration` = seconds it lasts after the unit was last hit by the spell.
+   */
+  | { kind: 'buff'; targets: 'own' | 'enemy'; moveSpeed: number; attackSpeed: number; duration: number };
 
 export interface SpellStats {
   name: string;
@@ -224,8 +234,10 @@ export interface SpellStats {
   description: string;
   /** Area of effect, in world units. */
   radius: number;
-  /** Seconds between the cast and the effect. The area is shown to both players meanwhile. */
+  /** Seconds between the cast and the effect. The area is shown to both players meanwhile. 0 = instant. */
   delay: number;
+  /** Seconds the area stays after landing, applying its effect every tick. 0 = a single hit. */
+  lingers: number;
   /** Seconds before the same side can cast this spell again. */
   cooldown: number;
   /** Gold cost rises with game time: base + perMinute * whole minutes played, capped at max. */
@@ -239,9 +251,41 @@ export const SPELLS: Record<SpellId, SpellStats> = {
     description: 'Delayed blast: damages enemy units in the area',
     radius: 60,
     delay: 1.25,
+    lingers: 0,
     cooldown: 30,
     cost: { base: 50, perMinute: 10, max: 150 },
     effect: { kind: 'damage', flat: 60, maxHpFraction: 0.15 },
+  },
+  frostField: {
+    name: 'Frost Field',
+    description: 'Icy ground: enemy units in it move and attack slower',
+    radius: 80,
+    delay: 0,
+    lingers: 5,
+    cooldown: 25,
+    cost: { base: 40, perMinute: 8, max: 120 },
+    // Re-applied every tick while a unit stands in the field; wears off half a second after it leaves.
+    effect: { kind: 'buff', targets: 'enemy', moveSpeed: 0.6, attackSpeed: 0.7, duration: 0.5 },
+  },
+  handOfGod: {
+    name: 'Hand of God',
+    description: 'Heals your units and repairs your towers in the area',
+    radius: 80,
+    delay: 0,
+    lingers: 0,
+    cooldown: 40,
+    cost: { base: 60, perMinute: 10, max: 180 },
+    effect: { kind: 'heal', flat: 60, maxHpFraction: 0.2, towerFraction: 0.2 },
+  },
+  battleRage: {
+    name: 'Battle Rage',
+    description: 'Your units in the area attack and move faster for a while',
+    radius: 80,
+    delay: 0,
+    lingers: 0,
+    cooldown: 35,
+    cost: { base: 50, perMinute: 10, max: 150 },
+    effect: { kind: 'buff', targets: 'own', moveSpeed: 1.25, attackSpeed: 1.4, duration: 8 },
   },
 };
 

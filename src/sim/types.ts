@@ -41,6 +41,21 @@ export interface Unit {
   targetId: number | null;
   /** Seconds until the unit can attack again. */
   attackTimer: number;
+  /** Temporary speed changes (spells now, hero abilities later). Expired ones are removed each tick. */
+  buffs: Buff[];
+}
+
+/**
+ * A temporary change to how fast a unit moves and attacks. Multipliers: 1 = unchanged.
+ * One buff per source: hitting a unit again with the same source refreshes it instead of stacking.
+ * Buffs from different sources multiply together.
+ */
+export interface Buff {
+  source: string;
+  moveSpeed: number;
+  attackSpeed: number;
+  /** The buff is gone from this tick on. */
+  untilTick: number;
 }
 
 export interface Structure {
@@ -107,8 +122,11 @@ export interface PlayerState {
   spellReadyTick: Record<SpellId, number>;
 }
 
-/** A spell that has been cast and not landed yet. Coordinates are whole world units. */
-export interface PendingSpell {
+/**
+ * A cast spell that isn't over yet: waiting to land (tick < landTick), or a lingering area
+ * (landTick <= tick < endTick). Coordinates are whole world units.
+ */
+export interface ActiveSpell {
   id: number;
   side: Side;
   spell: SpellId;
@@ -116,6 +134,8 @@ export interface PendingSpell {
   y: number;
   castTick: number;
   landTick: number;
+  /** First tick the spell no longer does anything. landTick + 1 for a single hit. */
+  endTick: number;
 }
 
 export interface GameState {
@@ -125,8 +145,8 @@ export interface GameState {
   nextId: number;
   units: Unit[];
   structures: Structure[];
-  /** Spells cast and waiting to land, oldest first. */
-  spells: PendingSpell[];
+  /** Spells cast and not over yet (waiting to land, or lingering), oldest first. */
+  spells: ActiveSpell[];
   /** Indexed by Side. */
   players: PlayerState[];
   /** Tick at which the next income payout happens (for both sides at once). */

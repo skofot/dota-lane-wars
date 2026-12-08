@@ -252,10 +252,14 @@ button {
   border-top: 1px solid var(--border);
 }
 
+/* Units and spells side by side; on narrow windows the spells wrap onto their own row. */
 #actions {
   display: flex;
-  gap: 18px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 18px;
   align-items: stretch;
+  max-width: 100%;
 }
 
 #units {

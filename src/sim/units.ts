@@ -10,7 +10,7 @@ import {
 } from './combat';
 import { lanePath, OFFSET_DIR, pointAlongPath } from './map';
 import { randomRange } from './rng';
-import type { Entity, GameState, LaneId, Side, Unit } from './types';
+import type { Buff, Entity, GameState, LaneId, Side, Unit } from './types';
 import { length } from './math';
 
 // Unit behaviour: spawning, picking targets, walking the lane, fighting, and not stacking up.
@@ -44,6 +44,7 @@ export function spawnUnit(state: GameState, side: Side, type: UnitTypeId, lane: 
     offset,
     targetId: null,
     attackTimer: 0,
+    buffs: [],
   };
   state.units.push(unit);
   return unit;
@@ -68,11 +69,11 @@ export function decideUnit(state: GameState, u: Unit, index: EntityIndex, hits: 
   const gap = edgeDistance(u, target);
   if (gap > stats.attackRange) {
     // Close in, stopping as soon as the target is in range.
-    return { kind: 'approach', x: target.x, y: target.y, distance: Math.min(stats.moveSpeed * dt, gap - stats.attackRange + 0.5) };
+    return { kind: 'approach', x: target.x, y: target.y, distance: Math.min(moveSpeedOf(u) * dt, gap - stats.attackRange + 0.5) };
   }
   if (u.attackTimer === 0) {
     hits.push({ target, amount: stats.damage });
-    u.attackTimer = stats.attackCooldown;
+    u.attackTimer = stats.attackCooldown / attackSpeedOf(u);
     state.events.push({ type: 'attack', side: u.side, ranged: stats.ranged, fromX: u.x, fromY: u.y, toX: target.x, toY: target.y });
   }
   return { kind: 'stay' };
@@ -80,8 +81,32 @@ export function decideUnit(state: GameState, u: Unit, index: EntityIndex, hits: 
 
 /** Phase 2 of a unit's tick: carry out the planned move. */
 export function moveUnit(u: Unit, plan: UnitPlan, dt: number): void {
-  if (plan.kind === 'walk') walkLane(u, UNITS[u.type].moveSpeed * dt);
+  if (plan.kind === 'walk') walkLane(u, moveSpeedOf(u) * dt);
   else if (plan.kind === 'approach') moveToward(u, plan.x, plan.y, plan.distance);
+}
+
+/** Move speed after buffs. */
+export function moveSpeedOf(u: Unit): number {
+  return u.buffs.reduce((speed, b) => speed * b.moveSpeed, UNITS[u.type].moveSpeed);
+}
+
+/** Attack speed multiplier from buffs (1 = normal; the attack cooldown is divided by this). */
+export function attackSpeedOf(u: Unit): number {
+  return u.buffs.reduce((mult, b) => mult * b.attackSpeed, 1);
+}
+
+/** Adds a buff, or refreshes the one from the same source (it never stacks with itself). */
+export function addBuff(u: Unit, buff: Buff): void {
+  const existing = u.buffs.findIndex((b) => b.source === buff.source);
+  if (existing === -1) u.buffs.push(buff);
+  else u.buffs[existing] = { ...buff, untilTick: Math.max(buff.untilTick, u.buffs[existing].untilTick) };
+}
+
+/** Drops buffs that have run out. Called at the start of each tick. */
+export function expireBuffs(state: GameState): void {
+  for (const u of state.units) {
+    if (u.buffs.length > 0) u.buffs = u.buffs.filter((b) => b.untilTick > state.tick);
+  }
 }
 
 /**

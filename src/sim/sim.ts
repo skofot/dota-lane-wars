@@ -2,8 +2,8 @@ import { CREEP_WAVES, ECONOMY, MAP, SIM, SPELL_ORDER, SPELLS, STRUCTURES, TIER_U
 import { applyHits, buildIndex, edgeDistance, isAlive, nearestEnemyUnit, type EntityIndex, type Hit } from './combat';
 import type { Command } from './commands';
 import { BASE_POSITIONS, lanePath, pathLength, pointAlongPath } from './map';
-import { castSpell, landSpells, spellCost } from './spells';
-import { decideUnit, moveUnit, separateUnits, spawnUnit } from './units';
+import { castSpell, spellCost, updateSpells } from './spells';
+import { decideUnit, expireBuffs, moveUnit, separateUnits, spawnUnit } from './units';
 import { enemyOf, LANES, SIDES, type GameState, type LaneId, type RefusalReason, type Side, type Structure } from './types';
 
 const PAYOUT_TICKS = Math.round(ECONOMY.payoutInterval * SIM.tickRate);
@@ -50,13 +50,14 @@ export function createGame(seed = SIM.seed): GameState {
 
 /**
  * Advances the game by one tick, applying the given commands first.
- * Order: commands, creep wave, units and structures choose attacks, all hits land together,
- * spells land, separation, cleanup.
+ * Order: expire buffs, commands, creep wave, units and structures choose attacks, all hits land together,
+ * spells land (or linger), separation, cleanup.
  */
 export function step(state: GameState, commands: Command[]): void {
   state.events = [];
   if (state.winner !== null) return;
 
+  expireBuffs(state);
   for (const cmd of commands) applyCommand(state, cmd);
   if (state.tick >= state.nextWaveTick) spawnCreepWave(state);
 
@@ -73,7 +74,7 @@ export function step(state: GameState, commands: Command[]): void {
     if (s.alive) updateStructure(state, s, index, hits);
   }
   applyHits(state, hits);
-  landSpells(state);
+  updateSpells(state);
   separateUnits(state.units);
   removeDeadUnits(state);
   checkWinner(state);

@@ -1,8 +1,8 @@
-import { MAP, SPELLS, type SpellId } from '../config';
+import { MAP, SIM, SPELLS, type SpellId } from '../config';
 import { drawUnitShape, polygon } from './unitShapes';
 import { isVulnerable } from '../sim/combat';
 import { BASE_POSITIONS, LANE_PATHS } from '../sim/map';
-import { LANES, type GameEvent, type GameState, type LaneId, type PendingSpell, type Side, type Structure, type Unit } from '../sim/types';
+import { LANES, type GameEvent, type GameState, type ActiveSpell, type LaneId, type Side, type Structure, type Unit } from '../sim/types';
 
 // Draws the game state. Reads the state, never changes it.
 
@@ -14,7 +14,15 @@ export const SIDE_COLORS = [
 /** Each spell's own colour, used for its telegraph, aiming circle and impact. */
 const SPELL_COLORS: Record<SpellId, string> = {
   lightStrike: '#ffe27a',
+  frostField: '#8fd8ff',
+  handOfGod: '#8dffa6',
+  battleRage: '#ff8a3d',
 };
+
+/** Buff rings around units are coloured by where the buff came from. */
+function buffColor(source: string): string {
+  return source in SPELL_COLORS ? SPELL_COLORS[source as SpellId] : '#ffffff';
+}
 
 /** Units are drawn this much larger than their collision radius, so they read at map scale. */
 const UNIT_DRAW_SCALE = 1.35;
@@ -75,9 +83,10 @@ export class Renderer {
     this.drawSelectedLane(opts.localSide, opts.selectedLane);
     for (const s of state.structures) this.drawStructure(s, isVulnerable(state, s));
     // Spell areas lie on the ground under the units; their rim is drawn over them so it stays readable.
-    for (const sp of state.spells) this.drawPendingSpell(sp, state.tick + opts.alpha, 'ground');
+    const now = state.tick + opts.alpha;
+    for (const sp of state.spells) this.drawSpellArea(sp, now, 'ground');
     for (const u of state.units) this.drawUnit(u, opts.alpha);
-    for (const sp of state.spells) this.drawPendingSpell(sp, state.tick + opts.alpha, 'rim');
+    for (const sp of state.spells) this.drawSpellArea(sp, now, 'rim');
     this.drawEffects(performance.now());
     if (opts.aim) this.drawAim(opts.aim, opts.localSide);
     for (const s of state.structures) {
@@ -271,6 +280,7 @@ export class Renderer {
 
   private drawUnit(u: Unit, alpha: number): void {
     const { x, y } = lerpPos(u, alpha);
+    this.drawBuffRings(u, x, y);
     drawUnitShape(this.ctx, {
       type: u.type,
       x,
@@ -283,13 +293,19 @@ export class Renderer {
   }
 
   /**
-   * A cast spell waiting to land, seen by both players: a tinted area in the caster's colour that fills
-   * up from the centre as the moment of impact approaches, and a rotating dashed rim in the spell's colour.
+   * A spell's area, seen by both players. `now` is in ticks (fractional, for smooth animation).
+   * Waiting to land: a tinted area in the caster's colour that fills from the centre as impact
+   * approaches, with a rotating dashed rim in the spell's colour.
+   * Lingering: the area filled with the spell's colour, fading out in its last moments.
    */
-  private drawPendingSpell(sp: PendingSpell, now: number, layer: 'ground' | 'rim'): void {
+  private drawSpellArea(sp: ActiveSpell, now: number, layer: 'ground' | 'rim'): void {
+    if (now >= sp.landTick) {
+      this.drawLingeringArea(sp, now, layer);
+      return;
+    }
     const { ctx } = this;
     const r = SPELLS[sp.spell].radius;
-    const progress = Math.min(1, Math.max(0, (now - sp.castTick) / (sp.landTick - sp.castTick)));
+    const progress = Math.min(1, Math.max(0, (now - sp.castTick) / Math.max(1, sp.landTick - sp.castTick)));
     const color = SPELL_COLORS[sp.spell];
 
     if (layer === 'ground') {
@@ -313,6 +329,36 @@ export class Renderer {
     ctx.beginPath();
     ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawLingeringArea(sp: ActiveSpell, now: number, layer: 'ground' | 'rim'): void {
+    const { ctx } = this;
+    const r = SPELLS[sp.spell].radius;
+    const color = SPELL_COLORS[sp.spell];
+    const secondsLeft = (sp.endTick - now) / SIM.tickRate;
+    const fade = Math.min(1, Math.max(0, secondsLeft / 0.6));
+
+    ctx.save();
+    if (layer === 'ground') {
+      const grad = ctx.createRadialGradient(sp.x, sp.y, r * 0.2, sp.x, sp.y, r);
+      grad.addColorStop(0, color);
+      grad.addColorStop(1, SIDE_COLORS[sp.side].glow);
+      ctx.globalAlpha = 0.28 * fade;
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.globalAlpha = 0.8 * fade;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([3, 5]);
+      ctx.lineDashOffset = performance.now() / 60;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -340,6 +386,20 @@ export class Renderer {
     ctx.lineTo(aim.x, aim.y + 6);
     ctx.stroke();
     ctx.restore();
+  }
+
+  /** One thin ring per active buff, just outside the unit, in the colour of its source. */
+  private drawBuffRings(u: Unit, x: number, y: number): void {
+    if (u.buffs.length === 0) return;
+    const { ctx } = this;
+    const r = u.radius * UNIT_DRAW_SCALE;
+    ctx.lineWidth = 2;
+    u.buffs.forEach((b, i) => {
+      ctx.strokeStyle = buffColor(b.source);
+      ctx.beginPath();
+      ctx.arc(x, y, r + 3 + i * 3, 0, Math.PI * 2);
+      ctx.stroke();
+    });
   }
 
   private drawEffects(now: number): void {
