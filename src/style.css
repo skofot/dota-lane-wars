@@ -896,3 +896,37 @@ button {
 .enemy-hero-status.dead {
   color: var(--dark);
 }
+
+/* Difficulty choice on the pick screen. */
+.difficulty-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 6px 0 10px;
+}
+
+#hero-pick-difficulty {
+  display: flex;
+  gap: 4px;
+}
+
+.difficulty-btn {
+  padding: 4px 14px;
+  font-size: 13px;
+  color: var(--muted);
+  background: #17171c;
+  border: 1px solid #3a3a44;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.difficulty-btn:hover {
+  color: var(--text);
+}
+
+.difficulty-btn.active {
+  color: var(--text);
+  border-color: var(--gold);
+  background: #2a2418;
+}

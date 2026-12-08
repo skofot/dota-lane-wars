@@ -69,11 +69,8 @@ export class Hud {
 
   constructor(
     private localSide: Side,
-    difficulty: AiDifficulty,
     callbacks: HudCallbacks,
   ) {
-    el('#difficulty').textContent = difficulty;
-
     const laneBox = el('#lanes');
     for (const lane of LANES) {
       const b = document.createElement('button');
@@ -211,8 +208,9 @@ export class Hud {
         '. Unlocking gives no income.';
   }
 
-  /** Shows both heroes. Call when a game starts. `heroes` is indexed by Side. */
-  setHeroes(heroes: readonly HeroId[]): void {
+  /** Call when a game starts: both heroes (indexed by Side) and the AI difficulty. */
+  newGame(heroes: readonly HeroId[], difficulty: AiDifficulty): void {
+    el('#difficulty').textContent = difficulty;
     this.heroPanel.setHero(heroes[this.localSide]);
     this.enemyHero.setHero(heroes[enemyOf(this.localSide)]);
   }
