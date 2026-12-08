@@ -1,8 +1,9 @@
-import { AI, SIM, UNIT_ORDER, UNITS, type AiDifficulty, type AiLevel, type UnitTypeId } from '../config';
+import { AI, SIM, TIERS, UNITS, UNITS_BY_TIER, type AiDifficulty, type AiLevel, type UnitRole, type UnitTypeId } from '../config';
 import type { CommandQueue } from '../sim/commands';
 import { BASE_POSITIONS } from '../sim/map';
 import { mulberry32 } from '../sim/rng';
 import { enemyOf, LANES, type GameState, type LaneId, type Side } from '../sim/types';
+import { length } from '../sim/math';
 
 // A simple rule-based opponent. It plays like a human would: it reads the game state and issues
 // commands through the same queue, so it can never do anything a player couldn't.
@@ -17,9 +18,11 @@ import { enemyOf, LANES, type GameState, type LaneId, type Side } from '../sim/t
 /** Value of a unit when weighing lane strength. Creeps are free, so they get a fixed value. */
 const CREEP_VALUE = 12;
 /** Distance from one base to the other, used to measure how far a unit has pushed. */
-const BASE_DISTANCE = Math.hypot(BASE_POSITIONS[1].x - BASE_POSITIONS[0].x, BASE_POSITIONS[1].y - BASE_POSITIONS[0].y);
+const BASE_DISTANCE = length(BASE_POSITIONS[1].x - BASE_POSITIONS[0].x, BASE_POSITIONS[1].y - BASE_POSITIONS[0].y);
 
-const BASE_UNIT_WEIGHTS: Record<UnitTypeId, number> = { grunt: 1, archer: 0.8, knight: 0.7, wolf: 0.35, creep: 0 };
+const BASE_ROLE_WEIGHTS: Record<UnitRole, number> = { melee: 1, ranged: 0.8, tank: 0.7, raider: 0.35 };
+/** Units from tiers below the AI's highest still get bought, just less often. */
+const LOWER_TIER_WEIGHT = 0.35;
 
 interface LaneInfo {
   lane: LaneId;
@@ -35,7 +38,7 @@ export class AiPlayer {
   private level: AiLevel;
   private rngState: number;
   private nextThinkTick = 0;
-  private lastBought: UnitTypeId | null = null;
+  private lastRole: UnitRole | null = null;
 
   constructor(
     readonly side: Side,
@@ -54,20 +57,22 @@ export class AiPlayer {
   }
 
   private think(state: GameState, commands: CommandQueue): void {
-    let gold = state.players[this.side].gold;
-    const cheapest = Math.min(...UNIT_ORDER.map((id) => UNITS[id].cost));
+    const player = state.players[this.side];
+    let gold = player.gold;
+    const available = TIERS.filter((t) => t <= player.tier).flatMap((t) => UNITS_BY_TIER[t]);
+    const cheapest = Math.min(...available.map((id) => UNITS[id].cost));
 
     for (let buys = 0; buys < this.level.maxBuysPerThink && gold >= cheapest; buys++) {
       const lane = this.pickLane(state);
-      let unit = this.pickUnit(lane);
+      let unit = this.pickUnit(lane, available, player.tier);
 
       if (UNITS[unit].cost > gold) {
         if (this.random() < this.level.saveChance) return; // save up for it
-        unit = this.pickUnit(lane, gold);
+        unit = this.pickUnit(lane, available.filter((id) => UNITS[id].cost <= gold), player.tier);
       }
       commands.schedule(state.tick, { type: 'sendUnit', side: this.side, unit, lane: lane.lane });
       gold -= UNITS[unit].cost;
-      this.lastBought = unit;
+      this.lastRole = UNITS[unit].role;
     }
   }
 
@@ -91,15 +96,16 @@ export class AiPlayer {
     return best;
   }
 
-  /** Picks a unit type at random, weighted by what the lane needs. With `maxCost`, only affordable ones. */
-  private pickUnit(lane: LaneInfo, maxCost = Infinity): UnitTypeId {
+  /** Picks one of `options` at random, weighted by what the lane needs and by tier. */
+  private pickUnit(lane: LaneInfo, options: UnitTypeId[], topTier: number): UnitTypeId {
     const defending = lane.threat > 0.1;
-    const options = UNIT_ORDER.filter((id) => UNITS[id].cost <= maxCost);
     const weights = options.map((id) => {
-      let w = BASE_UNIT_WEIGHTS[id];
-      if (defending && (id === 'grunt' || id === 'archer')) w += 0.5;
-      if (!defending && (id === 'knight' || id === 'wolf')) w += 0.3 + lane.enemyTowerDamage * 0.5;
-      if (id === this.lastBought) w *= 0.6;
+      const { role, tier } = UNITS[id];
+      let w = BASE_ROLE_WEIGHTS[role];
+      if (defending && (role === 'melee' || role === 'ranged')) w += 0.5;
+      if (!defending && (role === 'tank' || role === 'raider')) w += 0.3 + lane.enemyTowerDamage * 0.5;
+      if (role === this.lastRole) w *= 0.6;
+      if (tier < topTier) w *= LOWER_TIER_WEIGHT;
       return w;
     });
 
@@ -121,7 +127,7 @@ export class AiPlayer {
       const value = u.type === 'creep' ? CREEP_VALUE : UNITS[u.type].cost;
       if (u.side === enemy) {
         // Enemies near our base count up to twice as much as ones near theirs.
-        const closeness = 1 - Math.min(1, Math.hypot(u.x - home.x, u.y - home.y) / BASE_DISTANCE);
+        const closeness = 1 - Math.min(1, length(u.x - home.x, u.y - home.y) / BASE_DISTANCE);
         threat += value * (1 + closeness);
       } else {
         threat -= value;

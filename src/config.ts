@@ -28,15 +28,35 @@ export const ECONOMY = {
   payoutInterval: 10,
 };
 
-export type UnitTypeId = 'grunt' | 'archer' | 'knight' | 'wolf' | 'creep';
+/** Every unit fills one of four roles. Roles keep their counters at every tier:
+ *  melee beats ranged, ranged beats tank, tank beats melee; raiders are fast tower breakers. */
+export type UnitRole = 'melee' | 'ranged' | 'tank' | 'raider';
+/** Role order in the HUD; hotkeys 1-4 buy these roles from the tier on show. */
+export const ROLES: readonly UnitRole[] = ['melee', 'ranged', 'tank', 'raider'];
 
-/** Units players can buy, in HUD order; hotkeys 1-4 follow this order. ('creep' only comes in waves.) */
-export const UNIT_ORDER: readonly UnitTypeId[] = ['grunt', 'archer', 'knight', 'wolf'];
+export type Tier = 1 | 2 | 3;
+export const TIERS: readonly Tier[] = [1, 2, 3];
+
+export const TIER_UNLOCKS: Record<Tier, { cost: number; availableAtSeconds: number }> = {
+  /** Tier 1 is open from the start. Tiers unlock in order; unlocking gives no income. */
+  1: { cost: 0, availableAtSeconds: 0 },
+  2: { cost: 200, availableAtSeconds: 180 },
+  3: { cost: 450, availableAtSeconds: 420 },
+};
+
+export type UnitTypeId =
+  | 'grunt' | 'archer' | 'knight' | 'wolf'
+  | 'berserker' | 'crossbow' | 'ogre' | 'warg'
+  | 'champion' | 'sorcerer' | 'golem' | 'drake'
+  | 'creep';
 
 export interface UnitStats {
   name: string;
-  /** One-line role description for the HUD. */
-  role: string;
+  /** 1-3 for buyable units, 0 for creeps (never buyable). */
+  tier: 0 | Tier;
+  role: UnitRole;
+  /** One-line description for the HUD card. */
+  description: string;
   cost: number;
   /** Permanent income gained by whoever sends this unit. */
   incomeBonus: number;
@@ -57,76 +77,92 @@ export interface UnitStats {
 }
 
 export const UNITS: Record<UnitTypeId, UnitStats> = {
+  // --- Tier 1 ---------------------------------------------------------------
   grunt: {
-    name: 'Grunt',
-    role: 'Melee · beats Archers',
-    cost: 20,
-    incomeBonus: 2,
-    bounty: 4,
-    hp: 120,
-    damage: 12,
-    attackRange: 18,
-    attackCooldown: 1.0,
-    moveSpeed: 45,
-    radius: 9,
-    ranged: false,
+    name: 'Grunt', tier: 1, role: 'melee', description: 'Melee · beats Archers',
+    cost: 20, incomeBonus: 2, bounty: 4,
+    hp: 120, damage: 12, attackRange: 18, attackCooldown: 1.0, moveSpeed: 45, radius: 9, ranged: false,
   },
   archer: {
-    name: 'Archer',
-    role: 'Ranged · beats Knights',
-    cost: 35,
-    incomeBonus: 4,
-    bounty: 6,
-    hp: 90,
-    damage: 16,
-    attackRange: 90,
-    attackCooldown: 1.0,
-    moveSpeed: 42,
-    radius: 8,
-    ranged: true,
+    name: 'Archer', tier: 1, role: 'ranged', description: 'Ranged · beats Knights',
+    cost: 35, incomeBonus: 4, bounty: 6,
+    hp: 90, damage: 16, attackRange: 90, attackCooldown: 1.0, moveSpeed: 42, radius: 8, ranged: true,
   },
   knight: {
-    name: 'Knight',
-    role: 'Tank · beats Grunts',
-    cost: 60,
-    incomeBonus: 7,
-    bounty: 10,
-    hp: 400,
-    damage: 16,
-    attackRange: 20,
-    attackCooldown: 1.3,
-    moveSpeed: 36,
-    radius: 12,
-    ranged: false,
+    name: 'Knight', tier: 1, role: 'tank', description: 'Tank · beats Grunts',
+    cost: 60, incomeBonus: 7, bounty: 10,
+    hp: 400, damage: 16, attackRange: 20, attackCooldown: 1.3, moveSpeed: 36, radius: 12, ranged: false,
   },
   wolf: {
-    name: 'Wolf',
-    role: 'Fast tower raider',
-    cost: 25,
-    incomeBonus: 3,
-    bounty: 4,
-    hp: 95,
-    damage: 13,
-    attackRange: 14,
-    attackCooldown: 0.5,
-    moveSpeed: 85,
-    radius: 7,
-    ranged: false,
+    name: 'Wolf', tier: 1, role: 'raider', description: 'Fast tower raider',
+    cost: 25, incomeBonus: 3, bounty: 4,
+    hp: 95, damage: 13, attackRange: 14, attackCooldown: 0.5, moveSpeed: 85, radius: 7, ranged: false,
   },
+
+  // --- Tier 2 (placeholder stats: Tier 1 scaled up; real stats come in step 2) ----------
+  berserker: {
+    name: 'Berserker', tier: 2, role: 'melee', description: 'Melee · beats Crossbows',
+    cost: 45, incomeBonus: 5, bounty: 9,
+    hp: 270, damage: 27, attackRange: 18, attackCooldown: 1.0, moveSpeed: 45, radius: 10, ranged: false,
+  },
+  crossbow: {
+    name: 'Crossbowman', tier: 2, role: 'ranged', description: 'Ranged · beats Ogres',
+    cost: 80, incomeBonus: 8, bounty: 14,
+    hp: 200, damage: 36, attackRange: 95, attackCooldown: 1.0, moveSpeed: 42, radius: 9, ranged: true,
+  },
+  ogre: {
+    name: 'Ogre', tier: 2, role: 'tank', description: 'Tank · beats Berserkers',
+    cost: 135, incomeBonus: 14, bounty: 22,
+    hp: 900, damage: 36, attackRange: 20, attackCooldown: 1.3, moveSpeed: 36, radius: 14, ranged: false,
+  },
+  warg: {
+    name: 'Warg Rider', tier: 2, role: 'raider', description: 'Fast tower raider',
+    cost: 55, incomeBonus: 6, bounty: 9,
+    hp: 210, damage: 29, attackRange: 14, attackCooldown: 0.5, moveSpeed: 85, radius: 8, ranged: false,
+  },
+
+  // --- Tier 3 (placeholder stats) --------------------------------------------------
+  champion: {
+    name: 'Champion', tier: 3, role: 'melee', description: 'Melee · beats Sorcerers',
+    cost: 90, incomeBonus: 9, bounty: 18,
+    hp: 540, damage: 54, attackRange: 20, attackCooldown: 1.0, moveSpeed: 45, radius: 11, ranged: false,
+  },
+  sorcerer: {
+    name: 'Sorcerer', tier: 3, role: 'ranged', description: 'Ranged · beats Golems',
+    cost: 160, incomeBonus: 16, bounty: 28,
+    hp: 400, damage: 72, attackRange: 100, attackCooldown: 1.0, moveSpeed: 42, radius: 10, ranged: true,
+  },
+  golem: {
+    name: 'Stone Golem', tier: 3, role: 'tank', description: 'Tank · beats Champions',
+    cost: 270, incomeBonus: 27, bounty: 45,
+    hp: 1800, damage: 72, attackRange: 22, attackCooldown: 1.3, moveSpeed: 36, radius: 16, ranged: false,
+  },
+  drake: {
+    name: 'Drake', tier: 3, role: 'raider', description: 'Fast tower raider',
+    cost: 110, incomeBonus: 11, bounty: 18,
+    hp: 420, damage: 58, attackRange: 16, attackCooldown: 0.5, moveSpeed: 85, radius: 9, ranged: false,
+  },
+
+  // --- Not buyable ---------------------------------------------------------------
   creep: {
-    name: 'Creep',
-    role: 'Free lane wave',
-    cost: 0,
-    incomeBonus: 0,
-    bounty: 2,
-    hp: 90,
-    damage: 9,
-    attackRange: 16,
-    attackCooldown: 1.0,
-    moveSpeed: 40,
-    radius: 7,
-    ranged: false,
+    name: 'Creep', tier: 0, role: 'melee', description: 'Free lane wave',
+    cost: 0, incomeBonus: 0, bounty: 2,
+    hp: 90, damage: 9, attackRange: 16, attackCooldown: 1.0, moveSpeed: 40, radius: 7, ranged: false,
   },
+};
+
+/** The buyable unit of a given tier and role. */
+export function unitFor(tier: Tier, role: UnitRole): UnitTypeId {
+  const id = (Object.keys(UNITS) as UnitTypeId[]).find((k) => UNITS[k].tier === tier && UNITS[k].role === role);
+  if (!id) throw new Error(`config: no tier ${tier} ${role} unit`);
+  return id;
+}
+
+/** Buyable units per tier, in role order (matches hotkeys 1-4). */
+export const UNITS_BY_TIER: Record<Tier, UnitTypeId[]> = {
+  1: ROLES.map((r) => unitFor(1, r)),
+  2: ROLES.map((r) => unitFor(2, r)),
+  3: ROLES.map((r) => unitFor(3, r)),
 };
 
 export const CREEP_WAVES = {

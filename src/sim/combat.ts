@@ -1,10 +1,11 @@
 import type { Entity, GameState, Side, Structure, Unit } from './types';
+import { length } from './math';
 
 // Shared combat rules: who can be attacked, distances, dealing damage.
 
 /** Gap between the edges of two entities (0 or less means they touch). */
 export function edgeDistance(a: Entity, b: Entity): number {
-  return Math.hypot(a.x - b.x, a.y - b.y) - a.radius - b.radius;
+  return length(a.x - b.x, a.y - b.y) - a.radius - b.radius;
 }
 
 export function isAlive(e: Entity): boolean {

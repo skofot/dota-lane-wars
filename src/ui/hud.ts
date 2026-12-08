@@ -1,6 +1,16 @@
-import { ECONOMY, UNIT_ORDER, UNITS, type AiDifficulty, type UnitTypeId } from '../config';
-import { secondsToPayout, secondsToWave } from '../sim/sim';
-import { enemyOf, LANE_NAMES, LANES, type GameState, type LaneId, type Side, type Structure } from '../sim/types';
+import { ECONOMY, TIER_UNLOCKS, TIERS, UNITS, UNITS_BY_TIER, type AiDifficulty, type Tier, type UnitTypeId } from '../config';
+import type { Command } from '../sim/commands';
+import { gameSeconds, secondsToPayout, secondsToWave } from '../sim/sim';
+import {
+  enemyOf,
+  LANE_NAMES,
+  LANES,
+  type GameState,
+  type LaneId,
+  type RefusalReason,
+  type Side,
+  type Structure,
+} from '../sim/types';
 
 // The HTML HUD around the map. Built once from config, then updated every frame.
 // It never changes the game; clicks go out through the callbacks, like key presses do.
@@ -8,9 +18,12 @@ import { enemyOf, LANE_NAMES, LANES, type GameState, type LaneId, type Side, typ
 export interface HudCallbacks {
   onSelectLane(lane: LaneId): void;
   onBuy(unit: UnitTypeId): void;
+  /** A tier tab was clicked: show that tier if unlocked, otherwise try to unlock it. */
+  onTierTab(tier: Tier): void;
 }
 
 const LANE_KEYS = ['Q', 'W', 'E'];
+export const TIER_KEYS: Record<Tier, string> = { 1: 'Z', 2: 'X', 3: 'C' };
 
 export class Hud {
   private gold = el('#gold');
@@ -18,6 +31,8 @@ export class Hud {
   private payoutBar = el('#payout-bar');
   private payoutText = el('#payout-text');
   private waveText = el('#wave-text');
+  private clock = el('#clock');
+  private tierTabs = new Map<Tier, HTMLButtonElement>();
   private laneButtons: HTMLButtonElement[] = [];
   private unitCards = new Map<UnitTypeId, HTMLButtonElement>();
   /** One container of structure pips per side: [your side, enemy side]. */
@@ -43,25 +58,40 @@ export class Hud {
       this.laneButtons.push(b);
     }
 
+    const tabBox = el('#tier-tabs');
+    for (const tier of TIERS) {
+      const tab = document.createElement('button');
+      tab.className = 'tier-tab';
+      tab.addEventListener('click', () => callbacks.onTierTab(tier));
+      keepFocusOnGame(tab);
+      tabBox.append(tab);
+      this.tierTabs.set(tier, tab);
+    }
+
+    // Cards for every tier are built once; only the shown tier's cards are visible.
     const unitBox = el('#units');
-    UNIT_ORDER.forEach((id, i) => {
-      const u = UNITS[id];
-      const card = document.createElement('button');
-      card.className = 'unit-card';
-      card.title = `${u.hp} HP · ${u.damage} dmg every ${u.attackCooldown}s · range ${u.attackRange} · speed ${u.moveSpeed}`;
-      card.innerHTML = `
-        <div class="unit-top"><kbd>${i + 1}</kbd><span class="unit-icon ${id}"></span><span class="unit-name">${u.name}</span></div>
-        <div class="unit-role">${u.role}</div>
-        <div class="unit-price"><span class="cost">${u.cost}g</span><span class="bonus">+${u.incomeBonus} income</span></div>`;
-      card.addEventListener('click', () => callbacks.onBuy(id));
-      keepFocusOnGame(card);
-      unitBox.append(card);
-      this.unitCards.set(id, card);
-    });
+    for (const tier of TIERS) {
+      UNITS_BY_TIER[tier].forEach((id, i) => {
+        const u = UNITS[id];
+        const card = document.createElement('button');
+        card.className = `unit-card tier-${tier}`;
+        card.title = `${u.hp} HP · ${u.damage} dmg every ${u.attackCooldown}s · range ${u.attackRange} · speed ${u.moveSpeed}`;
+        card.innerHTML = `
+          <div class="unit-top"><kbd>${i + 1}</kbd><span class="unit-icon ${u.role}"></span><span class="unit-name">${u.name}</span></div>
+          <div class="unit-role">${u.description}</div>
+          <div class="unit-price"><span class="cost">${u.cost}g</span><span class="bonus">+${u.incomeBonus} income</span></div>`;
+        card.addEventListener('click', () => callbacks.onBuy(id));
+        keepFocusOnGame(card);
+        unitBox.append(card);
+        this.unitCards.set(id, card);
+      });
+    }
   }
 
-  update(state: GameState, selectedLane: LaneId): void {
+  update(state: GameState, selectedLane: LaneId, shownTier: Tier): void {
     const me = state.players[this.localSide];
+    const now = gameSeconds(state);
+    this.clock.textContent = formatTime(now);
     this.gold.textContent = String(me.gold);
     this.income.textContent = `+${me.income}`;
 
@@ -71,16 +101,49 @@ export class Hud {
     this.waveText.textContent = `${Math.ceil(secondsToWave(state))}s`;
 
     this.laneButtons.forEach((b, lane) => b.classList.toggle('active', lane === selectedLane));
-    for (const [id, card] of this.unitCards) card.classList.toggle('disabled', me.gold < UNITS[id].cost);
+    for (const [id, card] of this.unitCards) {
+      card.hidden = UNITS[id].tier !== shownTier;
+      card.classList.toggle('disabled', me.gold < UNITS[id].cost);
+    }
+    for (const [tier, tab] of this.tierTabs) this.updateTierTab(tab, tier, me.tier, me.gold, now, shownTier);
 
     this.renderStructures(this.structurePanels[0], state, this.localSide);
     this.renderStructures(this.structurePanels[1], state, enemyOf(this.localSide));
   }
 
-  /** Flashes the gold counter and the card when a buy is refused. */
-  flashCantAfford(unit: UnitTypeId): void {
-    restartAnimation(this.gold.parentElement!, 'flash');
-    restartAnimation(this.unitCards.get(unit)!, 'flash');
+  /** Flashes what was refused: the card or tier tab, plus the gold counter if gold was the problem. */
+  flashRefused(command: Command, reason: RefusalReason): void {
+    if (reason === 'gold') restartAnimation(this.gold.parentElement!, 'flash');
+    const target = command.type === 'sendUnit' ? this.unitCards.get(command.unit) : this.tierTabs.get(command.tier);
+    if (target) restartAnimation(target, 'flash');
+  }
+
+  /**
+   * A tab is one of: unlocked (click shows it), next and ready (click unlocks it),
+   * or not yet (shows price and when it becomes available).
+   */
+  private updateTierTab(tab: HTMLButtonElement, tier: Tier, owned: Tier, gold: number, now: number, shown: Tier): void {
+    const { cost, availableAtSeconds } = TIER_UNLOCKS[tier];
+    const unlocked = tier <= owned;
+    const timeOk = now >= availableAtSeconds;
+    const isNext = tier === owned + 1;
+
+    let html = `<kbd>${TIER_KEYS[tier]}</kbd> Tier ${tier}`;
+    if (!unlocked) {
+      html += ` <span class="tier-cost">${cost}g</span>`;
+      if (!timeOk) html += ` <span class="tier-time">at ${formatTime(availableAtSeconds)}</span>`;
+      else if (isNext) html += ` <span class="tier-unlock">Unlock</span>`;
+    }
+    if (tab.innerHTML !== html) tab.innerHTML = html;
+
+    tab.classList.toggle('active', tier === shown);
+    tab.classList.toggle('locked', !unlocked);
+    tab.classList.toggle('ready', !unlocked && isNext && timeOk && gold >= cost);
+    tab.title = unlocked
+      ? `Show Tier ${tier} units`
+      : `Unlock Tier ${tier}: ${cost} gold, from ${formatTime(availableAtSeconds)}` +
+        (tier > 1 ? `, after Tier ${tier - 1}` : '') +
+        '. Unlocking gives no income.';
   }
 
   /** Pulses the gold counter when income is paid out. */
@@ -110,6 +173,12 @@ export class Hud {
     this.lastStructureHtml.set(panel, html);
     panel.innerHTML = html;
   }
+}
+
+/** Seconds as m:ss. */
+function formatTime(seconds: number): string {
+  const s = Math.floor(seconds);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
 function restartAnimation(node: HTMLElement, className: string): void {

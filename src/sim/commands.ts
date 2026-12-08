@@ -1,11 +1,14 @@
-import type { UnitTypeId } from '../config';
+import type { Tier, UnitTypeId } from '../config';
 import type { LaneId, Side } from './types';
 
 // Players (human or AI) never change the game state directly. They issue commands, which the
 // sim applies at the start of a specific tick. This keeps the sim deterministic and is what
 // lockstep multiplayer and replays will be built on: everyone runs the same commands on the same ticks.
 
-export type Command = { type: 'sendUnit'; side: Side; unit: UnitTypeId; lane: LaneId };
+export type Command =
+  | { type: 'sendUnit'; side: Side; unit: UnitTypeId; lane: LaneId }
+  /** Unlocks the next unit tier. Tiers unlock in order, after a minimum game time, for gold. */
+  | { type: 'unlockTier'; side: Side; tier: Tier };
 
 export interface ScheduledCommand {
   /** The tick at whose start the command is applied. */

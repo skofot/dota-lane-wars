@@ -316,15 +316,15 @@ button {
   background: var(--light);
 }
 
-.unit-icon.grunt {
+.unit-icon.melee {
   border-radius: 50%;
 }
 
-.unit-icon.archer {
+.unit-icon.ranged {
   clip-path: polygon(50% 0, 100% 100%, 0 100%);
 }
 
-.unit-icon.wolf {
+.unit-icon.raider {
   clip-path: polygon(100% 50%, 0 0, 30% 50%, 0 100%);
 }
 
@@ -427,4 +427,63 @@ button {
   100% {
     transform: scale(1);
   }
+}
+
+/* --- Tier tabs ---------------------------------------------------------------- */
+
+#tier-tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.tier-tab {
+  padding: 3px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  background: #17171c;
+  border: 1px solid #3a3a44;
+  border-radius: 5px 5px 0 0;
+  cursor: pointer;
+}
+
+.tier-tab:hover {
+  border-color: #666;
+}
+
+.tier-tab.active {
+  color: #fff;
+  background: #2a2418;
+  border-color: var(--gold);
+}
+
+.tier-tab.locked {
+  color: var(--muted);
+}
+
+.tier-tab.ready {
+  color: var(--text);
+  border-color: var(--gold);
+  box-shadow: 0 0 8px rgba(255, 211, 77, 0.45);
+}
+
+.tier-cost {
+  color: var(--gold);
+}
+
+.tier-time {
+  font-weight: 400;
+  font-size: 12px;
+}
+
+.tier-unlock {
+  margin-left: 2px;
+  padding: 0 5px;
+  font-size: 11px;
+  color: #1a1408;
+  background: var(--gold);
+  border-radius: 3px;
+}
+
+.unit-card[hidden] {
+  display: none;
 }

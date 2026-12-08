@@ -1,4 +1,4 @@
-import { MAP, type UnitTypeId } from '../config';
+import { MAP, UNITS, type UnitRole } from '../config';
 import { isVulnerable } from '../sim/combat';
 import { BASE_POSITIONS, LANE_PATHS } from '../sim/map';
 import { LANES, type GameEvent, type GameState, type LaneId, type Side, type Structure, type Unit } from '../sim/types';
@@ -13,13 +13,12 @@ export const SIDE_COLORS = [
 /** Units are drawn this much larger than their collision radius, so they read at map scale. */
 const UNIT_DRAW_SCALE = 1.35;
 
-/** How each unit type is drawn. Placeholder art: swap for sprites later. */
-const UNIT_SHAPES: Record<UnitTypeId, 'circle' | 'triangle' | 'square' | 'dart'> = {
-  grunt: 'circle',
-  archer: 'triangle',
-  knight: 'square',
-  wolf: 'dart',
-  creep: 'circle',
+/** How each role is drawn. Placeholder art: swap for sprites later. Tier shows through size (radius in config). */
+const ROLE_SHAPES: Record<UnitRole, 'circle' | 'triangle' | 'square' | 'dart'> = {
+  melee: 'circle',
+  ranged: 'triangle',
+  tank: 'square',
+  raider: 'dart',
 };
 
 export interface RenderOptions {
@@ -258,7 +257,7 @@ export class Renderer {
     ctx.fillStyle = u.type === 'creep' ? SIDE_COLORS[u.side].creep : SIDE_COLORS[u.side].main;
     ctx.strokeStyle = '#0b0b0b';
     ctx.lineWidth = 2;
-    switch (UNIT_SHAPES[u.type]) {
+    switch (ROLE_SHAPES[UNITS[u.type].role]) {
       case 'circle':
         ctx.beginPath();
         ctx.arc(x, y, r, 0, Math.PI * 2);

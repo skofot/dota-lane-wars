@@ -1,4 +1,5 @@
-import type { UnitTypeId } from '../config';
+import type { Tier, UnitTypeId } from '../config';
+import type { Command } from './commands';
 
 /** 0 = Light (bottom-left), 1 = Dark (top-right). Anything per-player is an array indexed by Side. */
 export type Side = 0 | 1;
@@ -74,15 +75,28 @@ export type GameEvent =
   | { type: 'gameOver'; winner: Side }
   /** A unit was bought and sent. */
   | { type: 'unitSent'; side: Side; unit: UnitTypeId }
-  /** A buy was refused because the side couldn't afford it. */
-  | { type: 'cantAfford'; side: Side; unit: UnitTypeId }
+  /** The sim refused a command; `reason` says why (for HUD feedback). */
+  | { type: 'commandRefused'; side: Side; command: Command; reason: RefusalReason }
+  | { type: 'tierUnlocked'; side: Side; tier: Tier }
   | { type: 'payout'; side: Side; amount: number }
   | { type: 'creepWave' }
   | { type: 'bounty'; side: Side; amount: number; x: number; y: number };
 
+export type RefusalReason =
+  /** Not enough gold. */
+  | 'gold'
+  /** The unit's tier isn't unlocked yet, or a tier was skipped. */
+  | 'locked'
+  /** A tier unlock before its minimum game time. */
+  | 'tooEarly'
+  /** Malformed or impossible (unknown unit, creeps, a tier already owned). */
+  | 'invalid';
+
 export interface PlayerState {
   gold: number;
   income: number;
+  /** Highest unlocked unit tier. All tiers up to this one can be bought. */
+  tier: Tier;
 }
 
 export interface GameState {

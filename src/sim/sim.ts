@@ -1,9 +1,9 @@
-import { CREEP_WAVES, ECONOMY, SIM, STRUCTURES, UNIT_ORDER, UNITS } from '../config';
+import { CREEP_WAVES, ECONOMY, SIM, STRUCTURES, TIER_UNLOCKS, UNITS } from '../config';
 import { applyHits, buildIndex, edgeDistance, isAlive, nearestEnemyUnit, type EntityIndex, type Hit } from './combat';
 import type { Command } from './commands';
 import { BASE_POSITIONS, lanePath, pathLength, pointAlongPath } from './map';
 import { decideUnit, moveUnit, separateUnits, spawnUnit } from './units';
-import { enemyOf, LANES, SIDES, type GameState, type LaneId, type Side, type Structure } from './types';
+import { enemyOf, LANES, SIDES, type GameState, type LaneId, type RefusalReason, type Side, type Structure } from './types';
 
 const PAYOUT_TICKS = Math.round(ECONOMY.payoutInterval * SIM.tickRate);
 const WAVE_TICKS = Math.round(CREEP_WAVES.interval * SIM.tickRate);
@@ -18,7 +18,7 @@ export function createGame(seed = SIM.seed): GameState {
     nextId: 1,
     units: [],
     structures: [],
-    players: SIDES.map(() => ({ gold: ECONOMY.startGold, income: ECONOMY.startIncome })),
+    players: SIDES.map(() => ({ gold: ECONOMY.startGold, income: ECONOMY.startIncome, tier: 1 as const })),
     nextPayoutTick: PAYOUT_TICKS,
     nextWaveTick: Math.round(CREEP_WAVES.firstWaveAt * SIM.tickRate),
     events: [],
@@ -103,24 +103,60 @@ function payIncome(state: GameState): void {
   state.nextPayoutTick += PAYOUT_TICKS;
 }
 
+/**
+ * Commands are requests: the sim checks each one (gold, tier, timing) so no client can cheat,
+ * and reports refusals as events so the HUD can say why.
+ */
 function applyCommand(state: GameState, cmd: Command): void {
+  const refusal = checkCommand(state, cmd);
+  if (refusal) {
+    state.events.push({ type: 'commandRefused', side: cmd.side, command: cmd, reason: refusal });
+    return;
+  }
+  const player = state.players[cmd.side];
+
   switch (cmd.type) {
     case 'sendUnit': {
-      // Commands are requests: the sim checks them, so a client can't spend gold it doesn't have.
-      const player = state.players[cmd.side];
       const stats = UNITS[cmd.unit];
-      if (!UNIT_ORDER.includes(cmd.unit)) break; // not a buyable unit (e.g. creeps)
-      if (player.gold < stats.cost) {
-        state.events.push({ type: 'cantAfford', side: cmd.side, unit: cmd.unit });
-        break;
-      }
       player.gold -= stats.cost;
       player.income += stats.incomeBonus;
       spawnUnit(state, cmd.side, cmd.unit, cmd.lane);
       state.events.push({ type: 'unitSent', side: cmd.side, unit: cmd.unit });
       break;
     }
+    case 'unlockTier':
+      player.gold -= TIER_UNLOCKS[cmd.tier].cost;
+      player.tier = cmd.tier;
+      state.events.push({ type: 'tierUnlocked', side: cmd.side, tier: cmd.tier });
+      break;
   }
+}
+
+/** Returns why a command can't be applied right now, or null if it can. */
+export function checkCommand(state: GameState, cmd: Command): RefusalReason | null {
+  const player = state.players[cmd.side];
+  switch (cmd.type) {
+    case 'sendUnit': {
+      const stats = Object.hasOwn(UNITS, cmd.unit) ? UNITS[cmd.unit] : undefined;
+      if (!stats || stats.tier === 0 || !LANES.includes(cmd.lane)) return 'invalid';
+      if (stats.tier > player.tier) return 'locked';
+      if (player.gold < stats.cost) return 'gold';
+      return null;
+    }
+    case 'unlockTier': {
+      const unlock = Object.hasOwn(TIER_UNLOCKS, cmd.tier) ? TIER_UNLOCKS[cmd.tier] : undefined;
+      if (!unlock || cmd.tier <= player.tier) return 'invalid';
+      if (cmd.tier !== player.tier + 1) return 'locked';
+      if (state.tick < unlock.availableAtSeconds * SIM.tickRate) return 'tooEarly';
+      if (player.gold < unlock.cost) return 'gold';
+      return null;
+    }
+  }
+}
+
+/** Seconds of game time elapsed. */
+export function gameSeconds(state: GameState): number {
+  return state.tick / SIM.tickRate;
 }
 
 /** Towers and the Ancient shoot enemy units only. They stick to one target until it dies or leaves range. */

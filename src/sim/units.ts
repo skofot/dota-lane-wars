@@ -11,6 +11,7 @@ import {
 import { lanePath, OFFSET_DIR, pointAlongPath } from './map';
 import { randomRange } from './rng';
 import type { Entity, GameState, LaneId, Side, Unit } from './types';
+import { length } from './math';
 
 // Unit behaviour: spawning, picking targets, walking the lane, fighting, and not stacking up.
 
@@ -109,7 +110,7 @@ function walkLane(u: Unit, budget: number): void {
     const wp = path[u.waypoint];
     const tx = wp.x + OFFSET_DIR.x * u.offset;
     const ty = wp.y + OFFSET_DIR.y * u.offset;
-    const dist = Math.hypot(tx - u.x, ty - u.y);
+    const dist = length(tx - u.x, ty - u.y);
 
     if (dist <= budget) {
       u.x = tx;
@@ -126,7 +127,7 @@ function walkLane(u: Unit, budget: number): void {
 function moveToward(u: Unit, tx: number, ty: number, distance: number): void {
   const dx = tx - u.x;
   const dy = ty - u.y;
-  const len = Math.hypot(dx, dy);
+  const len = length(dx, dy);
   if (len === 0 || distance <= 0) return;
   const step = Math.min(distance, len);
   u.x += (dx / len) * step;
@@ -149,7 +150,7 @@ export function separateUnits(units: Unit[]): void {
       const b = units[j];
       let dx = b.x - a.x;
       let dy = b.y - a.y;
-      let dist = Math.hypot(dx, dy);
+      let dist = length(dx, dy);
       const overlap = a.radius + b.radius - dist;
       if (overlap <= 0) continue;
 

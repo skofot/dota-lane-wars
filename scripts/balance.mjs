@@ -35,7 +35,9 @@ try {
   const { createGame, step } = await vite.ssrLoadModule('/src/sim/sim.ts');
   const { CommandQueue } = await vite.ssrLoadModule('/src/sim/commands.ts');
   const { AiPlayer } = await vite.ssrLoadModule('/src/ai/ai.ts');
-  const { UNITS, UNIT_ORDER } = cfg;
+  const { UNITS } = cfg;
+  // Tier 1 for now; tier-vs-tier comparisons come with the tier balance pass.
+  const UNIT_ORDER = cfg.UNITS_BY_TIER[1];
 
   printFightTable({ createGame, step, UNITS, UNIT_ORDER });
   printTowerCosts({ createGame, step, UNITS, UNIT_ORDER });

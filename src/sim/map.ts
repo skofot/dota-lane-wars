@@ -1,5 +1,6 @@
 import { MAP } from '../config';
 import type { LaneId, Side, Vec } from './types';
+import { length } from './math';
 
 // Map geometry. Everything here is derived from MAP in config.ts and never changes during a game.
 //
@@ -47,7 +48,7 @@ export const OFFSET_DIR: Vec = { x: Math.SQRT1_2, y: Math.SQRT1_2 };
 
 export function pathLength(path: Vec[]): number {
   let len = 0;
-  for (let i = 1; i < path.length; i++) len += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+  for (let i = 1; i < path.length; i++) len += length(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
   return len;
 }
 
@@ -57,7 +58,7 @@ export function pointAlongPath(path: Vec[], distance: number): { point: Vec; nex
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1];
     const b = path[i];
-    const seg = Math.hypot(b.x - a.x, b.y - a.y);
+    const seg = length(b.x - a.x, b.y - a.y);
     if (remaining <= seg) {
       const t = seg === 0 ? 0 : remaining / seg;
       return { point: { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, nextWaypoint: i };
