@@ -1,0 +1,83 @@
+import type { Entity, GameState, Side, Structure, Unit } from './types';
+
+// Shared combat rules: who can be attacked, distances, dealing damage.
+
+/** Gap between the edges of two entities (0 or less means they touch). */
+export function edgeDistance(a: Entity, b: Entity): number {
+  return Math.hypot(a.x - b.x, a.y - b.y) - a.radius - b.radius;
+}
+
+export function isAlive(e: Entity): boolean {
+  return e.kind === 'unit' ? e.hp > 0 : e.alive;
+}
+
+/**
+ * Structure rules:
+ * - Outer towers can always be attacked.
+ * - An inner tower can be attacked once the outer tower in its lane is destroyed.
+ * - The Ancient can be attacked once both towers in at least one lane are destroyed.
+ */
+export function isVulnerable(state: GameState, s: Structure): boolean {
+  if (!s.alive) return false;
+  const towers = state.structures.filter((t) => t.kind === 'tower' && t.side === s.side);
+
+  if (s.kind === 'tower') {
+    if (s.tier === 0) return true;
+    return !towers.some((t) => t.lane === s.lane && t.tier < s.tier && t.alive);
+  }
+  return [0, 1, 2].some((lane) => towers.filter((t) => t.lane === lane).every((t) => !t.alive));
+}
+
+/** Nearest living enemy unit within `range` (edge-to-edge) of `from`, or null. */
+export function nearestEnemyUnit(state: GameState, from: Entity, side: Side, range: number): Unit | null {
+  let best: Unit | null = null;
+  let bestDist = range;
+  for (const u of state.units) {
+    if (u.side === side || u.hp <= 0) continue;
+    const d = edgeDistance(from, u);
+    if (d <= bestDist) {
+      best = u;
+      bestDist = d;
+    }
+  }
+  return best;
+}
+
+/** Nearest enemy structure that can currently be attacked, within `range` of `from`, or null. */
+export function nearestVulnerableStructure(state: GameState, from: Entity, side: Side, range: number): Structure | null {
+  let best: Structure | null = null;
+  let bestDist = range;
+  for (const s of state.structures) {
+    if (s.side === side || !s.alive) continue;
+    const d = edgeDistance(from, s);
+    if (d <= bestDist && isVulnerable(state, s)) {
+      best = s;
+      bestDist = d;
+    }
+  }
+  return best;
+}
+
+export function dealDamage(state: GameState, target: Entity, amount: number): void {
+  if (target.kind === 'unit') {
+    target.hp -= amount;
+    return;
+  }
+  // Safety net: invulnerable structures never take damage, whoever is attacking them.
+  if (!isVulnerable(state, target)) return;
+  target.hp = Math.max(0, target.hp - amount);
+  if (target.hp === 0) {
+    target.alive = false;
+    state.events.push({ type: 'death', side: target.side, kind: target.kind, x: target.x, y: target.y });
+  }
+}
+
+/** Looks up a unit or structure by id. Builds an index once per tick (see sim.step). */
+export type EntityIndex = Map<number, Entity>;
+
+export function buildIndex(state: GameState): EntityIndex {
+  const index: EntityIndex = new Map();
+  for (const u of state.units) index.set(u.id, u);
+  for (const s of state.structures) index.set(s.id, s);
+  return index;
+}

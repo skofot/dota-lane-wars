@@ -1,6 +1,7 @@
-import { MAP, UNITS } from '../config';
+import { MAP } from '../config';
+import { isVulnerable } from '../sim/combat';
 import { BASE_POSITIONS, LANE_PATHS } from '../sim/map';
-import { LANES, type GameState, type LaneId, type Side, type Structure, type Unit } from '../sim/types';
+import { LANES, type GameEvent, type GameState, type LaneId, type Side, type Structure, type Unit } from '../sim/types';
 
 // Draws the game state. Reads the state, never changes it.
 
@@ -23,6 +24,7 @@ export class Renderer {
   private offsetX = 0;
   private offsetY = 0;
   private background: HTMLCanvasElement | null = null;
+  private effects: Effect[] = [];
 
   constructor(private canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext('2d');
@@ -59,14 +61,33 @@ export class Renderer {
     ctx.setTransform(this.scale, 0, 0, this.scale, this.offsetX, this.offsetY);
 
     this.drawSelectedLane(opts.localSide, opts.selectedLane);
-    for (const s of state.structures) this.drawStructure(s);
+    for (const s of state.structures) this.drawStructure(s, isVulnerable(state, s));
     for (const u of state.units) this.drawUnit(u, opts.alpha);
-    for (const s of state.structures) this.drawHealthBar(s.x, s.y - s.radius - 8, s.radius * 2, s.hp, s.maxHp, s.side);
+    this.drawEffects(performance.now());
+    for (const s of state.structures) {
+      if (s.alive) this.drawHealthBar(s.x, s.y - s.radius - 8, s.radius * 2, s.hp, s.maxHp, s.side);
+    }
     for (const u of state.units) {
       const { x, y } = lerpPos(u, opts.alpha);
-      const r = UNITS[u.type].radius;
-      if (u.hp < u.maxHp) this.drawHealthBar(x, y - r - 6, r * 2.4, u.hp, u.maxHp, u.side);
+      if (u.hp < u.maxHp) this.drawHealthBar(x, y - u.radius - 6, u.radius * 2.4, u.hp, u.maxHp, u.side);
     }
+  }
+
+  /** Turns sim events into short-lived visual effects. Call with each tick's events. */
+  addEvents(events: GameEvent[]): void {
+    const now = performance.now();
+    for (const e of events) {
+      if (e.type === 'attack') {
+        this.effects.push(e.ranged ? { ...e, kind: 'shot', start: now, duration: 180 } : { ...e, kind: 'hit', start: now, duration: 140 });
+      } else if (e.type === 'death') {
+        const big = e.kind !== 'unit';
+        this.effects.push({ kind: 'death', side: e.side, x: e.x, y: e.y, big, start: now, duration: big ? 900 : 380 });
+      }
+    }
+  }
+
+  clearEffects(): void {
+    this.effects = [];
   }
 
   /** Static parts of the map (ground, river, lanes, bases), drawn once to an offscreen canvas. */
@@ -151,9 +172,32 @@ export class Renderer {
     ctx.restore();
   }
 
-  private drawStructure(s: Structure): void {
+  private drawStructure(s: Structure, vulnerable: boolean): void {
     const { ctx } = this;
     const c = SIDE_COLORS[s.side];
+
+    if (!s.alive) {
+      // Rubble.
+      ctx.fillStyle = '#2b2925';
+      ctx.strokeStyle = '#0b0b0b';
+      ctx.lineWidth = 2;
+      polygon(ctx, s.x, s.y, s.radius * 0.8, 5, 0.4);
+      ctx.fill();
+      ctx.stroke();
+      return;
+    }
+
+    if (!vulnerable) {
+      // Shield: can't be attacked yet.
+      ctx.strokeStyle = 'rgba(180, 200, 255, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.radius + 7, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
     ctx.lineWidth = 3;
     ctx.strokeStyle = '#0b0b0b';
     ctx.fillStyle = c.dark;
@@ -181,7 +225,7 @@ export class Renderer {
   private drawUnit(u: Unit, alpha: number): void {
     const { ctx } = this;
     const { x, y } = lerpPos(u, alpha);
-    const r = UNITS[u.type].radius;
+    const r = u.radius;
     ctx.fillStyle = SIDE_COLORS[u.side].main;
     ctx.strokeStyle = '#0b0b0b';
     ctx.lineWidth = 2;
@@ -189,6 +233,43 @@ export class Renderer {
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+  }
+
+  private drawEffects(now: number): void {
+    const { ctx } = this;
+    this.effects = this.effects.filter((fx) => now - fx.start < fx.duration);
+
+    for (const fx of this.effects) {
+      const t = (now - fx.start) / fx.duration; // 0 -> 1
+      const color = SIDE_COLORS[fx.side].main;
+
+      if (fx.kind === 'shot') {
+        // A bolt flying from the shooter to where the target stood.
+        const x = fx.fromX + (fx.toX - fx.fromX) * t;
+        const y = fx.fromY + (fx.toY - fx.fromY) * t;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (fx.kind === 'hit') {
+        // A quick flash on the target.
+        ctx.globalAlpha = 1 - t;
+        ctx.fillStyle = '#fff6d8';
+        ctx.beginPath();
+        ctx.arc(fx.toX, fx.toY, 5 + t * 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      } else {
+        // An expanding, fading ring.
+        ctx.globalAlpha = 1 - t;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = fx.big ? 5 : 2;
+        ctx.beginPath();
+        ctx.arc(fx.x, fx.y, (fx.big ? 20 : 6) + t * (fx.big ? 70 : 16), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+    }
   }
 
   private drawHealthBar(cx: number, y: number, width: number, hp: number, maxHp: number, side: Side): void {
@@ -203,6 +284,16 @@ export class Renderer {
     ctx.fillRect(x, y, width * Math.max(0, hp / maxHp), h);
   }
 }
+
+interface EffectTiming {
+  /** performance.now() when the effect started, in ms. */
+  start: number;
+  duration: number;
+}
+type Effect =
+  | (EffectTiming & { kind: 'shot'; side: Side; fromX: number; fromY: number; toX: number; toY: number })
+  | (EffectTiming & { kind: 'hit'; side: Side; fromX: number; fromY: number; toX: number; toY: number })
+  | (EffectTiming & { kind: 'death'; side: Side; x: number; y: number; big: boolean });
 
 function lerpPos(u: Unit, alpha: number): { x: number; y: number } {
   return { x: u.prevX + (u.x - u.prevX) * alpha, y: u.prevY + (u.y - u.prevY) * alpha };

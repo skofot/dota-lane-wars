@@ -1,14 +1,15 @@
-import { MAP, SIM, STRUCTURES, UNITS } from '../config';
+import { SIM, STRUCTURES } from '../config';
+import { buildIndex, dealDamage, edgeDistance, isAlive, nearestEnemyUnit, type EntityIndex } from './combat';
 import type { Command } from './commands';
-import { BASE_POSITIONS, lanePath, OFFSET_DIR, pathLength, pointAlongPath } from './map';
-import { randomRange } from './rng';
-import { LANES, SIDES, type GameState, type LaneId, type Side, type Structure, type Unit } from './types';
+import { BASE_POSITIONS, lanePath, pathLength, pointAlongPath } from './map';
+import { separateUnits, spawnUnit, updateUnit } from './units';
+import { enemyOf, LANES, SIDES, type GameState, type LaneId, type Side, type Structure } from './types';
 
 /** Seconds per tick. The sim only ever advances by exactly this much. */
 export const DT = 1 / SIM.tickRate;
 
 export function createGame(seed = SIM.seed): GameState {
-  const state: GameState = { tick: 0, rngState: seed, nextId: 1, units: [], structures: [] };
+  const state: GameState = { tick: 0, rngState: seed, nextId: 1, units: [], structures: [], events: [], winner: null };
 
   for (const side of SIDES) {
     const base = BASE_POSITIONS[side];
@@ -26,15 +27,30 @@ export function createGame(seed = SIM.seed): GameState {
   return state;
 }
 
-/** Advances the game by one tick, applying the given commands first. */
+/**
+ * Advances the game by one tick, applying the given commands first.
+ * Order matters for determinism: commands, units, structures, separation, cleanup.
+ */
 export function step(state: GameState, commands: Command[]): void {
+  state.events = [];
+  if (state.winner !== null) return;
+
   for (const cmd of commands) applyCommand(state, cmd);
 
+  const index = buildIndex(state);
   for (const u of state.units) {
     u.prevX = u.x;
     u.prevY = u.y;
-    moveAlongLane(u);
   }
+  for (const u of state.units) {
+    if (u.hp > 0) updateUnit(state, u, index, DT);
+  }
+  for (const s of state.structures) {
+    if (s.alive) updateStructure(state, s, index);
+  }
+  separateUnits(state.units);
+  removeDeadUnits(state);
+  checkWinner(state);
 
   state.tick++;
 }
@@ -47,57 +63,36 @@ function applyCommand(state: GameState, cmd: Command): void {
   }
 }
 
-function spawnUnit(state: GameState, side: Side, type: Unit['type'], lane: LaneId): Unit {
-  const stats = UNITS[type];
-  const path = lanePath(side, lane);
-  // Spawn at the edge of the base, a little way along the lane.
-  const { point, nextWaypoint } = pointAlongPath(path, MAP.baseRadius * 0.6);
-  const offset = randomRange(state, -MAP.laneSpread, MAP.laneSpread);
-  const x = point.x + OFFSET_DIR.x * offset;
-  const y = point.y + OFFSET_DIR.y * offset;
+/** Towers and the Ancient shoot enemy units only. They stick to one target until it dies or leaves range. */
+function updateStructure(state: GameState, s: Structure, index: EntityIndex): void {
+  const stats = STRUCTURES[s.kind];
+  s.attackTimer = Math.max(0, s.attackTimer - DT);
 
-  const unit: Unit = {
-    id: state.nextId++,
-    side,
-    type,
-    lane,
-    x,
-    y,
-    prevX: x,
-    prevY: y,
-    hp: stats.hp,
-    maxHp: stats.hp,
-    waypoint: nextWaypoint,
-    offset,
-  };
-  state.units.push(unit);
-  return unit;
+  const current = s.targetId !== null ? index.get(s.targetId) : undefined;
+  const keep = current && isAlive(current) && edgeDistance(s, current) <= stats.attackRange;
+  const target = keep ? current : nearestEnemyUnit(state, s, s.side, stats.attackRange);
+  s.targetId = target ? target.id : null;
+
+  if (target && s.attackTimer === 0) {
+    dealDamage(state, target, stats.damage);
+    s.attackTimer = stats.attackCooldown;
+    state.events.push({ type: 'attack', side: s.side, ranged: true, fromX: s.x, fromY: s.y, toX: target.x, toY: target.y });
+  }
 }
 
-/** Walks the unit toward its current waypoint, moving on to the next one when it gets there. */
-function moveAlongLane(u: Unit): void {
-  const path = lanePath(u.side, u.lane);
-  let budget = UNITS[u.type].moveSpeed * DT;
+function removeDeadUnits(state: GameState): void {
+  state.units = state.units.filter((u) => {
+    if (u.hp > 0) return true;
+    state.events.push({ type: 'death', side: u.side, kind: 'unit', x: u.x, y: u.y });
+    return false;
+  });
+}
 
-  while (budget > 0 && u.waypoint < path.length) {
-    const wp = path[u.waypoint];
-    const tx = wp.x + OFFSET_DIR.x * u.offset;
-    const ty = wp.y + OFFSET_DIR.y * u.offset;
-    const dx = tx - u.x;
-    const dy = ty - u.y;
-    const dist = Math.hypot(dx, dy);
-
-    if (dist <= budget) {
-      u.x = tx;
-      u.y = ty;
-      budget -= dist;
-      u.waypoint++;
-    } else {
-      u.x += (dx / dist) * budget;
-      u.y += (dy / dist) * budget;
-      budget = 0;
-    }
-  }
+function checkWinner(state: GameState): void {
+  const fallen = state.structures.find((s) => s.kind === 'ancient' && !s.alive);
+  if (!fallen) return;
+  state.winner = enemyOf(fallen.side);
+  state.events.push({ type: 'gameOver', winner: state.winner });
 }
 
 function addStructure(
@@ -109,6 +104,20 @@ function addStructure(
   x: number,
   y: number,
 ): void {
-  const stats = kind === 'tower' ? STRUCTURES.tower : STRUCTURES.ancient;
-  state.structures.push({ id: state.nextId++, side, kind, lane, tier, x, y, hp: stats.hp, maxHp: stats.hp, radius: stats.radius });
+  const stats = STRUCTURES[kind];
+  state.structures.push({
+    kind,
+    id: state.nextId++,
+    side,
+    lane,
+    tier,
+    x,
+    y,
+    hp: stats.hp,
+    maxHp: stats.hp,
+    radius: stats.radius,
+    alive: true,
+    targetId: null,
+    attackTimer: 0,
+  });
 }
