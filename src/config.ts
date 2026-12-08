@@ -101,7 +101,7 @@ export const UNITS: Record<UnitTypeId, UnitStats> = {
     hp: 95, damage: 13, attackRange: 14, attackCooldown: 0.5, moveSpeed: 85, radius: 7, ranged: false, armor: 0,
   },
 
-  // --- Tier 2 (placeholder stats: Tier 1 scaled up; real stats come in step 2) ----------
+  // --- Tier 2: about 30% better per gold than Tier 1, plus armor ------------------
   berserker: {
     name: 'Berserker', tier: 2, role: 'melee', description: 'Melee · beats Crossbows',
     cost: 45, incomeBonus: 5, bounty: 9,
@@ -123,7 +123,7 @@ export const UNITS: Record<UnitTypeId, UnitStats> = {
     hp: 180, damage: 25, attackRange: 14, attackCooldown: 0.5, moveSpeed: 85, radius: 8.0, ranged: false, armor: 2,
   },
 
-  // --- Tier 3 (placeholder stats) --------------------------------------------------
+  // --- Tier 3: stronger again, heavier armor ----------------------------------------
   champion: {
     name: 'Champion', tier: 3, role: 'melee', description: 'Melee · beats Sorcerers',
     cost: 90, incomeBonus: 9, bounty: 18,
@@ -286,6 +286,121 @@ export const SPELLS: Record<SpellId, SpellStats> = {
     cooldown: 35,
     cost: { base: 50, perMinute: 10, max: 150 },
     effect: { kind: 'buff', targets: 'own', moveSpeed: 1.25, attackSpeed: 1.4, duration: 8 },
+  },
+};
+
+// --- Heroes ------------------------------------------------------------------------
+// Each player picks one hero before the match. It is summoned onto a lane like a unit, fights with the
+// normal unit AI, levels up from kills near it, and keeps its level when it dies and respawns.
+// All numbers are rough placeholders for now.
+
+/** Strength -> max HP and HP regen. Agility -> attack speed and armor. Intelligence -> abilities (later). */
+export type Attribute = 'str' | 'agi' | 'int';
+export const ATTRIBUTE_NAMES: Record<Attribute, string> = { str: 'Strength', agi: 'Agility', int: 'Intelligence' };
+
+export type HeroId = 'gorran' | 'vessa' | 'thundershade';
+/** Pick screen order. */
+export const HERO_ORDER: readonly HeroId[] = ['gorran', 'vessa', 'thundershade'];
+
+export interface HeroAbilityInfo {
+  name: string;
+  description: string;
+}
+
+export interface HeroStats {
+  name: string;
+  /** Short role line for the pick screen. */
+  title: string;
+  /** The primary attribute also adds attack damage (see HERO_RULES.attributeEffects). */
+  primary: Attribute;
+  ranged: boolean;
+  /** Stats before attributes. Attributes add on top (see heroStatsAt in sim/heroes.ts). */
+  baseHp: number;
+  baseDamage: number;
+  baseArmor: number;
+  /** HP per second. */
+  baseRegen: number;
+  /** Seconds between attacks before agility. */
+  baseAttackCooldown: number;
+  attackRange: number;
+  moveSpeed: number;
+  radius: number;
+  /** Value at level 1 and gain per level. */
+  attributes: Record<Attribute, { base: number; perLevel: number }>;
+  /** Passive from level 1, active from level 3, ultimate from level 6. Text only until abilities exist. */
+  abilities: { passive: HeroAbilityInfo; active: HeroAbilityInfo; ultimate: HeroAbilityInfo };
+}
+
+export const HEROES: Record<HeroId, HeroStats> = {
+  gorran: {
+    name: 'Gorran Hellforged',
+    title: 'Strength · melee brawler',
+    primary: 'str',
+    ranged: false,
+    baseHp: 400, baseDamage: 20, baseArmor: 1, baseRegen: 1,
+    baseAttackCooldown: 1.6, attackRange: 20, moveSpeed: 44, radius: 14,
+    attributes: { str: { base: 24, perLevel: 3 }, agi: { base: 14, perLevel: 1.5 }, int: { base: 14, perLevel: 1.2 } },
+    abilities: {
+      passive: { name: 'Sweeping Blows', description: 'Part of each hit also strikes enemies around the target.' },
+      active: { name: 'Quake Slam', description: 'Slams the ground, stunning nearby enemies.' },
+      ultimate: { name: 'Hellfire Fury', description: 'Takes less damage and attacks faster for a few seconds.' },
+    },
+  },
+  vessa: {
+    name: 'Vessa Nightbow',
+    title: 'Agility · ranged archer',
+    primary: 'agi',
+    ranged: true,
+    baseHp: 250, baseDamage: 14, baseArmor: 0, baseRegen: 0.5,
+    baseAttackCooldown: 1.1, attackRange: 110, moveSpeed: 46, radius: 11,
+    attributes: { str: { base: 16, perLevel: 1.8 }, agi: { base: 24, perLevel: 3 }, int: { base: 14, perLevel: 1.4 } },
+    abilities: {
+      passive: { name: 'Keen Eye', description: 'Each shot has a chance to deal critical damage.' },
+      active: { name: 'Arrow Fan', description: 'Looses arrows that hit every enemy in a cone ahead.' },
+      ultimate: { name: 'Hail of Arrows', description: 'Attacks much faster for a few seconds.' },
+    },
+  },
+  thundershade: {
+    name: 'Thundershade',
+    title: 'Intelligence · ranged caster',
+    primary: 'int',
+    ranged: true,
+    baseHp: 260, baseDamage: 12, baseArmor: 0, baseRegen: 0.5,
+    baseAttackCooldown: 1.3, attackRange: 100, moveSpeed: 44, radius: 11,
+    attributes: { str: { base: 17, perLevel: 1.8 }, agi: { base: 14, perLevel: 1.4 }, int: { base: 25, perLevel: 3.2 } },
+    abilities: {
+      passive: { name: 'Arcing Bolts', description: 'Attacks jump to one more enemy nearby.' },
+      active: { name: 'Storm Chain', description: 'Lightning that leaps between several enemies.' },
+      ultimate: { name: 'Skyfall', description: 'Calls down a large, telegraphed strike after a delay.' },
+    },
+  },
+};
+
+export const HERO_RULES = {
+  maxLevel: 10,
+  /** Total XP needed to reach each level, indexed by level (index 0 unused, level 1 = 0 XP). */
+  xpToReach: [0, 0, 200, 500, 900, 1400, 2000, 2700, 3500, 4400, 5400],
+  /** A hero gains XP when an enemy dies within this distance of it, whoever got the kill. */
+  xpRadius: 150,
+  /** XP for an enemy unit or creep dying nearby = its gold bounty x this. */
+  xpPerBountyGold: 2,
+  /** XP for an enemy hero dying nearby. */
+  heroKillXp: { base: 60, perLevel: 20 },
+  /** XP for an enemy tower destroyed nearby. */
+  towerXp: 120,
+  /** Gold for the side that kills a hero. */
+  heroBounty: { base: 40, perLevel: 15 },
+  /** Seconds before a dead hero can be summoned again. */
+  respawnSeconds: { base: 8, perLevel: 2 },
+  attributeEffects: {
+    hpPerStr: 20,
+    /** HP per second. */
+    regenPerStr: 0.1,
+    /** Attack speed +1% per point. */
+    attackSpeedPerAgi: 0.01,
+    armorPerAgi: 0.15,
+    /** Attack damage per point of the hero's primary attribute. */
+    damagePerPrimary: 1,
   },
 };
 

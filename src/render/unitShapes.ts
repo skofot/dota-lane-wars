@@ -1,4 +1,4 @@
-import { UNITS, type UnitTypeId } from '../config';
+import { HEROES, UNITS, type HeroId, type UnitTypeId } from '../config';
 
 // Placeholder art for units: one silhouette per unit type, drawn with canvas paths.
 // Used by the map renderer and by the HUD card icons, so both always match.
@@ -7,9 +7,12 @@ import { UNITS, type UnitTypeId } from '../config';
 /** Outline colour per tier: dark for Tier 1 (and creeps), silver for Tier 2, gold for Tier 3. */
 const TIER_OUTLINE = ['#0b0b0b', '#0b0b0b', '#dfe5ee', '#ffd34d'] as const;
 const TIER_LINE_WIDTH = [2, 2, 2.2, 2.6] as const;
+/** Heroes get a thick white outline so they stand out from every unit. */
+const HERO_OUTLINE = '#ffffff';
+const HERO_LINE_WIDTH = 3;
 
 export interface UnitDrawing {
-  type: UnitTypeId;
+  type: UnitTypeId | HeroId;
   x: number;
   y: number;
   /** Drawn radius (the renderer scales up the collision radius). */
@@ -21,11 +24,12 @@ export interface UnitDrawing {
 
 export function drawUnitShape(ctx: CanvasRenderingContext2D, d: UnitDrawing): void {
   const { type, x, y, r, heading, fill } = d;
-  const tier = UNITS[type].tier;
+  const hero = Object.hasOwn(HEROES, type);
+  const tier = hero ? 0 : UNITS[type as UnitTypeId].tier;
 
   ctx.fillStyle = fill;
-  ctx.strokeStyle = TIER_OUTLINE[tier];
-  ctx.lineWidth = TIER_LINE_WIDTH[tier];
+  ctx.strokeStyle = hero ? HERO_OUTLINE : TIER_OUTLINE[tier];
+  ctx.lineWidth = hero ? HERO_LINE_WIDTH : TIER_LINE_WIDTH[tier];
   ctx.lineJoin = 'round';
 
   ctx.beginPath();
@@ -36,9 +40,44 @@ export function drawUnitShape(ctx: CanvasRenderingContext2D, d: UnitDrawing): vo
   DETAILS[type]?.(ctx, x, y, r, heading);
 }
 
+/** Draws a unit or hero shape into a small HUD canvas (card icons, portraits), sized for the screen's pixel density. */
+export function drawIcon(canvas: HTMLCanvasElement, type: UnitTypeId | HeroId, size: number, r: number, fill: string): void {
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = canvas.height = Math.round(size * dpr);
+  canvas.style.width = canvas.style.height = `${size}px`;
+  const ctx = canvas.getContext('2d')!;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, size, size);
+  drawUnitShape(ctx, { type, x: size / 2, y: size / 2 + r * 0.25, r, heading: 0, fill });
+}
+
 type PathFn = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number, heading: number) => void;
 
-const SILHOUETTES: Record<UnitTypeId, PathFn> = {
+const SILHOUETTES: Record<UnitTypeId | HeroId, PathFn> = {
+  // Heroes
+  /** Strength: a broad hexagon with two horns. */
+  gorran: (ctx, x, y, r) => {
+    polygon(ctx, x, y, r * 1.1, 6, Math.PI / 6);
+    ctx.moveTo(x - r * 0.75, y - r * 0.6);
+    ctx.lineTo(x - r * 1.25, y - r * 1.45);
+    ctx.lineTo(x - r * 0.3, y - r * 0.95);
+    ctx.closePath();
+    ctx.moveTo(x + r * 0.75, y - r * 0.6);
+    ctx.lineTo(x + r * 1.25, y - r * 1.45);
+    ctx.lineTo(x + r * 0.3, y - r * 0.95);
+    ctx.closePath();
+  },
+  /** Agility: a tall diamond (an arrowhead). */
+  vessa: (ctx, x, y, r) => {
+    ctx.moveTo(x, y - r * 1.45);
+    ctx.lineTo(x + r * 0.95, y);
+    ctx.lineTo(x, y + r * 1.2);
+    ctx.lineTo(x - r * 0.95, y);
+    ctx.closePath();
+  },
+  /** Intelligence: a six-pointed star. */
+  thundershade: (ctx, x, y, r) => star(ctx, x, y, r * 1.35, r * 0.75, 6, -Math.PI / 2),
+
   // Melee
   grunt: (ctx, x, y, r) => ctx.arc(x, y, r, 0, Math.PI * 2),
   berserker: (ctx, x, y, r) => star(ctx, x, y, r * 1.18, r * 0.92, 8, 0),
@@ -85,7 +124,34 @@ const SILHOUETTES: Record<UnitTypeId, PathFn> = {
 };
 
 /** Extra marks drawn on top of the filled silhouette. */
-const DETAILS: Partial<Record<UnitTypeId, PathFn>> = {
+const DETAILS: Partial<Record<UnitTypeId | HeroId, PathFn>> = {
+  gorran: (ctx, x, y, r) => {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.beginPath();
+    polygon(ctx, x, y, r * 0.5, 6, Math.PI / 6);
+    ctx.fill();
+  },
+  vessa: (ctx, x, y, r) => {
+    // A bow across the diamond.
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(x - r * 0.15, y, r * 0.7, -Math.PI / 2.4, Math.PI / 2.4);
+    ctx.moveTo(x - r * 0.15 + Math.cos(Math.PI / 2.4) * r * 0.7, y - Math.sin(Math.PI / 2.4) * r * 0.7);
+    ctx.lineTo(x - r * 0.15 + Math.cos(Math.PI / 2.4) * r * 0.7, y + Math.sin(Math.PI / 2.4) * r * 0.7);
+    ctx.stroke();
+  },
+  thundershade: (ctx, x, y, r) => {
+    // A lightning bolt.
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(x + r * 0.25, y - r * 0.6);
+    ctx.lineTo(x - r * 0.2, y + r * 0.05);
+    ctx.lineTo(x + r * 0.2, y + r * 0.05);
+    ctx.lineTo(x - r * 0.25, y + r * 0.6);
+    ctx.stroke();
+  },
   champion: (ctx, x, y, r) => {
     ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
     ctx.beginPath();

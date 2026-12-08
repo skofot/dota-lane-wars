@@ -1,6 +1,7 @@
 import { MAP, SIM, SPELLS, type SpellId } from '../config';
 import { drawUnitShape, polygon } from './unitShapes';
 import { isVulnerable } from '../sim/combat';
+import { isHeroType } from '../sim/heroes';
 import { BASE_POSITIONS, LANE_PATHS } from '../sim/map';
 import { LANES, type GameEvent, type GameState, type ActiveSpell, type LaneId, type Side, type Structure, type Unit } from '../sim/types';
 
@@ -95,7 +96,13 @@ export class Renderer {
     for (const u of state.units) {
       const { x, y } = lerpPos(u, opts.alpha);
       const r = u.radius * UNIT_DRAW_SCALE;
-      if (u.hp < u.maxHp) this.drawHealthBar(x, y - r - 7, r * 2.2, u.hp, u.maxHp, u.side);
+      if (isHeroType(u.type)) {
+        // Heroes always show their health and level.
+        this.drawHealthBar(x, y - r - 12, r * 2.6, u.hp, u.maxHp, u.side);
+        this.drawLevelBadge(x + r * 0.95, y + r * 0.85, state.players[u.side].hero.level, u.side);
+      } else if (u.hp < u.maxHp) {
+        this.drawHealthBar(x, y - r - 7, r * 2.2, u.hp, u.maxHp, u.side);
+      }
     }
   }
 
@@ -108,6 +115,10 @@ export class Renderer {
       } else if (e.type === 'death') {
         const big = e.kind !== 'unit';
         this.effects.push({ kind: 'death', side: e.side, x: e.x, y: e.y, big, start: now, duration: big ? 900 : 380 });
+      } else if (e.type === 'heroLevelUp') {
+        this.effects.push({ kind: 'levelUp', side: e.side, x: e.x, y: e.y, level: e.level, start: now, duration: 1200 });
+      } else if (e.type === 'heroDied' || e.type === 'heroSummoned') {
+        this.effects.push({ kind: 'death', side: e.side, x: e.x, y: e.y, big: true, start: now, duration: 700 });
       } else if (e.type === 'spellLanded') {
         this.effects.push({ kind: 'spell', side: e.side, spell: e.spell, x: e.x, y: e.y, start: now, duration: 550 });
       } else if (e.type === 'bounty' && e.side === localSide) {
@@ -280,6 +291,7 @@ export class Renderer {
 
   private drawUnit(u: Unit, alpha: number): void {
     const { x, y } = lerpPos(u, alpha);
+    if (isHeroType(u.type)) this.drawHeroGlow(u, x, y);
     this.drawBuffRings(u, x, y);
     drawUnitShape(this.ctx, {
       type: u.type,
@@ -388,6 +400,37 @@ export class Renderer {
     ctx.restore();
   }
 
+  /** A soft glow in the side's colour under a hero, so it's easy to find on the map. */
+  private drawHeroGlow(u: Unit, x: number, y: number): void {
+    const { ctx } = this;
+    const r = u.radius * UNIT_DRAW_SCALE * 2.1;
+    const grad = ctx.createRadialGradient(x, y, r * 0.3, x, y, r);
+    grad.addColorStop(0, SIDE_COLORS[u.side].glow);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  /** The hero's level in a small disc next to it. */
+  private drawLevelBadge(x: number, y: number, level: number, side: Side): void {
+    const { ctx } = this;
+    ctx.fillStyle = '#0b0b0b';
+    ctx.strokeStyle = SIDE_COLORS[side].main;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(x, y, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 9px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(level), x, y + 0.5);
+    ctx.textBaseline = 'alphabetic';
+  }
+
   /** One thin ring per active buff, just outside the unit, in the colour of its source. */
   private drawBuffRings(u: Unit, x: number, y: number): void {
     if (u.buffs.length === 0) return;
@@ -434,6 +477,22 @@ export class Renderer {
         ctx.beginPath();
         ctx.arc(fx.toX, fx.toY, 5 + t * 5, 0, Math.PI * 2);
         ctx.fill();
+        ctx.globalAlpha = 1;
+      } else if (fx.kind === 'levelUp') {
+        // A golden ring rising out of the hero, and "Level n" floating up.
+        ctx.globalAlpha = 1 - t;
+        ctx.strokeStyle = '#ffd34d';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(fx.x, fx.y, 12 + t * 30, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#ffd34d';
+        ctx.strokeStyle = '#000';
+        ctx.font = 'bold 14px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        const y = fx.y - 26 - t * 26;
+        ctx.strokeText(`Level ${fx.level}`, fx.x, y);
+        ctx.fillText(`Level ${fx.level}`, fx.x, y);
         ctx.globalAlpha = 1;
       } else if (fx.kind === 'spell') {
         // Impact: a bright flash filling the area, then a ring bursting outward.
@@ -498,7 +557,8 @@ type Effect =
   | (EffectTiming & { kind: 'hit'; side: Side; fromX: number; fromY: number; toX: number; toY: number })
   | (EffectTiming & { kind: 'death'; side: Side; x: number; y: number; big: boolean })
   | (EffectTiming & { kind: 'gold'; side: Side; x: number; y: number; amount: number })
-  | (EffectTiming & { kind: 'spell'; side: Side; spell: SpellId; x: number; y: number });
+  | (EffectTiming & { kind: 'spell'; side: Side; spell: SpellId; x: number; y: number })
+  | (EffectTiming & { kind: 'levelUp'; side: Side; x: number; y: number; level: number });
 
 /** Direction a unit is moving in; units standing still face the enemy base. */
 function heading(u: Unit): number {

@@ -1,10 +1,24 @@
 import './style.css';
-import { AI, MAP, SPELL_ORDER, TIERS, UNITS_BY_TIER, type AiDifficulty, type SpellId, type Tier, type UnitTypeId } from './config';
+import {
+  AI,
+  HERO_ORDER,
+  HEROES,
+  MAP,
+  SPELL_ORDER,
+  TIERS,
+  UNITS_BY_TIER,
+  type AiDifficulty,
+  type HeroId,
+  type SpellId,
+  type Tier,
+  type UnitTypeId,
+} from './config';
 import { AiPlayer } from './ai/ai';
 import { CommandQueue } from './sim/commands';
 import { checkCommand, createGame, DT, step } from './sim/sim';
 import { enemyOf, SIDE_NAMES, type LaneId, type Side } from './sim/types';
 import { Renderer } from './render/renderer';
+import { HeroPick } from './ui/heroPick';
 import { Hud } from './ui/hud';
 
 // Wires everything together: a fixed-timestep sim loop, input -> commands, rendering and the HUD.
@@ -25,7 +39,10 @@ const renderer = new Renderer(canvas);
 const newSeed = () => (Math.random() * 2 ** 32) | 0;
 
 let commands = new CommandQueue();
+/** Until the first hero pick, this is an empty game drawn behind the pick screen. */
 let state = createGame(newSeed());
+/** False while the hero pick screen is up: the sim doesn't advance. */
+let playing = false;
 let selectedLane: LaneId = 1;
 /** Which tier's units the unit bar shows (and hotkeys 1-4 buy from). Always an unlocked tier. */
 let shownTier: Tier = 1;
@@ -41,12 +58,20 @@ const difficulty: AiDifficulty = (() => {
 })();
 let ai = new AiPlayer(enemyOf(LOCAL_SIDE), difficulty, newSeed());
 
+/** ?hero=gorran|vessa|thundershade skips the pick screen (handy for testing). */
+const urlHero: HeroId | null = (() => {
+  const fromUrl = new URLSearchParams(location.search).get('hero');
+  return fromUrl && Object.hasOwn(HEROES, fromUrl) ? (fromUrl as HeroId) : null;
+})();
+
 const hud = new Hud(LOCAL_SIDE, difficulty, {
   onSelectLane: (lane) => (selectedLane = lane),
   onBuy: (unit) => sendUnit(LOCAL_SIDE, unit),
   onTierTab: (tier) => selectTier(tier),
   onSpell: (spell) => toggleAim(spell),
+  onSummon: () => summonHero(),
 });
+const heroPick = new HeroPick((hero) => startGame(hero));
 
 // The map fills whatever space the HUD bars leave.
 new ResizeObserver(() => renderer.resize(stage.clientWidth, stage.clientHeight)).observe(stage);
@@ -54,6 +79,11 @@ new ResizeObserver(() => renderer.resize(stage.clientWidth, stage.clientHeight))
 function sendUnit(side: Side, unit: UnitTypeId): void {
   if (state.winner !== null) return;
   commands.schedule(state.tick, { type: 'sendUnit', side, unit, lane: selectedLane });
+}
+
+function summonHero(): void {
+  if (state.winner !== null) return;
+  commands.schedule(state.tick, { type: 'summonHero', side: LOCAL_SIDE, lane: selectedLane });
 }
 
 /** Shows an unlocked tier, or asks the sim to unlock a locked one (the sim checks gold, order and time). */
@@ -103,6 +133,7 @@ const TIER_KEYS: Record<string, Tier> = Object.fromEntries(TIERS.map((t) => [`Ke
 const SPELL_KEYS: Record<string, SpellId> = Object.fromEntries(SPELL_ORDER.map((id, i) => [`Key${'ASDF'[i]}`, id]));
 
 window.addEventListener('keydown', (e) => {
+  if (!playing) return; // the pick screen handles its own keys
   if (state.winner !== null) {
     if (e.code === 'Enter' || e.code === 'Space') restart();
     return;
@@ -115,6 +146,8 @@ window.addEventListener('keydown', (e) => {
     selectTier(TIER_KEYS[e.code]);
   } else if (e.code in SPELL_KEYS) {
     toggleAim(SPELL_KEYS[e.code]);
+  } else if (e.code === 'KeyH') {
+    summonHero();
   } else if (e.code === 'Escape') {
     aiming = null;
   } else if (e.code === 'Tab') {
@@ -142,14 +175,30 @@ function showGameOver(winner: Side): void {
   gameOver.hidden = false;
 }
 
-function restart(): void {
-  state = createGame(newSeed());
+/** Starts a new game with the player's hero. The AI picks its hero at random from its own seed. */
+function startGame(hero: HeroId): void {
+  const aiSeed = newSeed();
+  const aiHero = HERO_ORDER[(aiSeed >>> 0) % HERO_ORDER.length];
+  const heroes = LOCAL_SIDE === 0 ? [hero, aiHero] : [aiHero, hero];
+
+  state = createGame(newSeed(), heroes);
   commands = new CommandQueue();
   shownTier = 1;
   aiming = null;
-  ai = new AiPlayer(enemyOf(LOCAL_SIDE), difficulty, newSeed());
+  ai = new AiPlayer(enemyOf(LOCAL_SIDE), difficulty, aiSeed);
+  hud.setHero(hero);
   renderer.clearEffects();
   gameOver.hidden = true;
+  heroPick.hide();
+  playing = true;
+}
+
+/** Back to the pick screen (or straight into a new game with ?hero=). */
+function restart(): void {
+  playing = false;
+  gameOver.hidden = true;
+  if (urlHero) startGame(urlHero);
+  else heroPick.show();
 }
 restartButton.addEventListener('click', restart);
 
@@ -162,6 +211,7 @@ function frame(now: number): void {
   accumulator += (now - lastTime) / 1000;
   lastTime = now;
 
+  if (!playing) accumulator = 0;
   let ticks = 0;
   while (accumulator >= DT && ticks < MAX_TICKS_PER_FRAME) {
     ai.update(state, commands);
@@ -186,4 +236,5 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 
+restart();
 requestAnimationFrame(frame);

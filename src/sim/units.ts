@@ -1,4 +1,4 @@
-import { COMBAT, MAP, UNITS, type UnitTypeId } from '../config';
+import { COMBAT, HEROES, MAP, UNITS, type HeroId, type UnitTypeId } from '../config';
 import {
   edgeDistance,
   isAlive,
@@ -10,7 +10,7 @@ import {
 } from './combat';
 import { lanePath, OFFSET_DIR, pointAlongPath } from './map';
 import { randomRange } from './rng';
-import type { Buff, Entity, GameState, LaneId, Side, Unit } from './types';
+import type { Buff, CombatStats, Entity, GameState, LaneId, Side, Unit } from './types';
 import { length } from './math';
 
 // Unit behaviour: spawning, picking targets, walking the lane, fighting, and not stacking up.
@@ -20,9 +20,32 @@ import { length } from './math';
  * `queuePosition` places units of the same wave one behind another instead of on one spot.
  */
 export function spawnUnit(state: GameState, side: Side, type: UnitTypeId, lane: LaneId, queuePosition = 0): Unit {
-  const stats = UNITS[type];
+  const u = UNITS[type];
+  const stats: CombatStats = {
+    damage: u.damage,
+    attackRange: u.attackRange,
+    attackCooldown: u.attackCooldown,
+    moveSpeed: u.moveSpeed,
+    armor: u.armor,
+    ranged: u.ranged,
+    regen: 0,
+  };
+  return spawnAt(state, side, type, lane, u.hp, u.radius, stats, queuePosition);
+}
+
+/** Spawns any unit (heroes too) with the given stats. See spawnUnit. */
+export function spawnAt(
+  state: GameState,
+  side: Side,
+  type: UnitTypeId | HeroId,
+  lane: LaneId,
+  hp: number,
+  radius: number,
+  stats: CombatStats,
+  queuePosition = 0,
+): Unit {
   const path = lanePath(side, lane);
-  const { point, nextWaypoint } = pointAlongPath(path, MAP.baseRadius * 0.6 - queuePosition * stats.radius * 2.2);
+  const { point, nextWaypoint } = pointAlongPath(path, MAP.baseRadius * 0.6 - queuePosition * radius * 2.2);
   const offset = randomRange(state, -MAP.laneSpread, MAP.laneSpread);
   const x = point.x + OFFSET_DIR.x * offset;
   const y = point.y + OFFSET_DIR.y * offset;
@@ -37,9 +60,10 @@ export function spawnUnit(state: GameState, side: Side, type: UnitTypeId, lane: 
     y,
     prevX: x,
     prevY: y,
-    hp: stats.hp,
-    maxHp: stats.hp,
-    radius: stats.radius,
+    hp,
+    maxHp: hp,
+    radius,
+    stats,
     waypoint: nextWaypoint,
     offset,
     targetId: null,
@@ -59,7 +83,7 @@ export type UnitPlan = { kind: 'walk' } | { kind: 'approach'; x: number; y: numb
  * positions and no side gets an edge from where its units are in the list.
  */
 export function decideUnit(state: GameState, u: Unit, index: EntityIndex, hits: Hit[], dt: number): UnitPlan {
-  const stats = UNITS[u.type];
+  const stats = u.stats;
   u.attackTimer = Math.max(0, u.attackTimer - dt);
 
   const target = chooseTarget(state, u, index);
@@ -87,7 +111,7 @@ export function moveUnit(u: Unit, plan: UnitPlan, dt: number): void {
 
 /** Move speed after buffs. */
 export function moveSpeedOf(u: Unit): number {
-  return u.buffs.reduce((speed, b) => speed * b.moveSpeed, UNITS[u.type].moveSpeed);
+  return u.buffs.reduce((speed, b) => speed * b.moveSpeed, u.stats.moveSpeed);
 }
 
 /** Attack speed multiplier from buffs (1 = normal; the attack cooldown is divided by this). */
@@ -113,8 +137,10 @@ export function expireBuffs(state: GameState): void {
  * Units are the priority: keep fighting the current enemy unit while it stays within leash range,
  * otherwise switch to the nearest enemy unit in aggro range. Only with no enemy units around does
  * the unit go for (or keep hitting) an enemy structure that can currently be attacked.
+ * Enemy heroes count as normal units here, except for heroes themselves (see chooseHeroTarget).
  */
 function chooseTarget(state: GameState, u: Unit, index: EntityIndex): Entity | null {
+  if (isHeroType(u.type)) return chooseHeroTarget(state, u, index);
   const current = u.targetId !== null ? index.get(u.targetId) : undefined;
 
   if (current && current.kind === 'unit' && isAlive(current) && edgeDistance(u, current) <= COMBAT.leashRange) {
@@ -125,6 +151,35 @@ function chooseTarget(state: GameState, u: Unit, index: EntityIndex): Entity | n
 
   if (current && current.kind !== 'unit' && isVulnerable(state, current)) return current;
   return nearestVulnerableStructure(state, u, u.side, COMBAT.aggroRange);
+}
+
+/**
+ * Heroes prefer enemy units, then the enemy hero, then structures. Like other units they keep their
+ * current target while it stays within leash range, but drop the enemy hero for a regular unit.
+ */
+function chooseHeroTarget(state: GameState, u: Unit, index: EntityIndex): Entity | null {
+  const current = u.targetId !== null ? index.get(u.targetId) : undefined;
+  const regular = (e: Unit) => !isHeroType(e.type);
+
+  if (current && current.kind === 'unit' && regular(current) && isAlive(current) && edgeDistance(u, current) <= COMBAT.leashRange) {
+    return current;
+  }
+  const enemyUnit = nearestEnemyUnit(state, u, u.side, COMBAT.aggroRange, regular);
+  if (enemyUnit) return enemyUnit;
+
+  if (current && current.kind === 'unit' && isAlive(current) && edgeDistance(u, current) <= COMBAT.leashRange) {
+    return current;
+  }
+  const enemyHero = nearestEnemyUnit(state, u, u.side, COMBAT.aggroRange);
+  if (enemyHero) return enemyHero;
+
+  if (current && current.kind !== 'unit' && isVulnerable(state, current)) return current;
+  return nearestVulnerableStructure(state, u, u.side, COMBAT.aggroRange);
+}
+
+/** True for a hero's unit type (its hero id). */
+export function isHeroType(type: UnitTypeId | HeroId): type is HeroId {
+  return Object.hasOwn(HEROES, type);
 }
 
 /** Walks toward the current waypoint, moving on to the next one when it gets there. */

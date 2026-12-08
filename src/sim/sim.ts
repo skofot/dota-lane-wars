@@ -1,7 +1,23 @@
-import { CREEP_WAVES, ECONOMY, MAP, SIM, SPELL_ORDER, SPELLS, STRUCTURES, TIER_UNLOCKS, UNITS, type SpellId } from '../config';
+import {
+  CREEP_WAVES,
+  ECONOMY,
+  HERO_ORDER,
+  HERO_RULES,
+  MAP,
+  SIM,
+  SPELL_ORDER,
+  SPELLS,
+  STRUCTURES,
+  TIER_UNLOCKS,
+  UNITS,
+  type HeroId,
+  type UnitTypeId,
+  type SpellId,
+} from '../config';
 import { applyHits, buildIndex, edgeDistance, isAlive, nearestEnemyUnit, type EntityIndex, type Hit } from './combat';
 import type { Command } from './commands';
 import { BASE_POSITIONS, lanePath, pathLength, pointAlongPath } from './map';
+import { awardXp, isHero, onHeroDied, summonHero } from './heroes';
 import { castSpell, spellCost, updateSpells } from './spells';
 import { decideUnit, expireBuffs, moveUnit, separateUnits, spawnUnit } from './units';
 import { enemyOf, LANES, SIDES, type GameState, type LaneId, type RefusalReason, type Side, type Structure } from './types';
@@ -12,7 +28,8 @@ const WAVE_TICKS = Math.round(CREEP_WAVES.interval * SIM.tickRate);
 /** Seconds per tick. The sim only ever advances by exactly this much. */
 export const DT = 1 / SIM.tickRate;
 
-export function createGame(seed = SIM.seed): GameState {
+/** `heroes`: each side's hero pick, indexed by Side. */
+export function createGame(seed = SIM.seed, heroes: readonly HeroId[] = [HERO_ORDER[0], HERO_ORDER[0]]): GameState {
   const state: GameState = {
     tick: 0,
     rngState: seed,
@@ -20,11 +37,13 @@ export function createGame(seed = SIM.seed): GameState {
     units: [],
     structures: [],
     spells: [],
-    players: SIDES.map(() => ({
+    players: SIDES.map((side) => ({
       gold: ECONOMY.startGold,
       income: ECONOMY.startIncome,
       tier: 1 as const,
       spellReadyTick: Object.fromEntries(SPELL_ORDER.map((id) => [id, 0])) as Record<SpellId, number>,
+      // The first summon is free and possible from the start.
+      hero: { id: heroes[side], level: 1, xp: 0, unitId: null, readyTick: 0 },
     })),
     nextPayoutTick: PAYOUT_TICKS,
     nextWaveTick: Math.round(CREEP_WAVES.firstWaveAt * SIM.tickRate),
@@ -50,7 +69,7 @@ export function createGame(seed = SIM.seed): GameState {
 
 /**
  * Advances the game by one tick, applying the given commands first.
- * Order: expire buffs, commands, creep wave, units and structures choose attacks, all hits land together,
+ * Order: expire buffs, regen, commands, creep wave, units and structures choose attacks, all hits land together,
  * spells land (or linger), separation, cleanup.
  */
 export function step(state: GameState, commands: Command[]): void {
@@ -58,6 +77,7 @@ export function step(state: GameState, commands: Command[]): void {
   if (state.winner !== null) return;
 
   expireBuffs(state);
+  regenerate(state);
   for (const cmd of commands) applyCommand(state, cmd);
   if (state.tick >= state.nextWaveTick) spawnCreepWave(state);
 
@@ -73,7 +93,10 @@ export function step(state: GameState, commands: Command[]): void {
   for (const s of state.structures) {
     if (s.alive) updateStructure(state, s, index, hits);
   }
-  applyHits(state, hits);
+  const destroyed = applyHits(state, hits);
+  for (const s of destroyed) {
+    if (s.kind === 'tower') awardXp(state, enemyOf(s.side), HERO_RULES.towerXp, s.x, s.y);
+  }
   updateSpells(state);
   separateUnits(state.units);
   removeDeadUnits(state);
@@ -141,6 +164,9 @@ function applyCommand(state: GameState, cmd: Command): void {
     case 'castSpell':
       castSpell(state, cmd.side, cmd.spell, cmd.x, cmd.y);
       break;
+    case 'summonHero':
+      summonHero(state, cmd.side, cmd.lane);
+      break;
   }
 }
 
@@ -167,6 +193,11 @@ export function checkCommand(state: GameState, cmd: Command): RefusalReason | nu
       if (!Object.hasOwn(SPELLS, cmd.spell) || !isMapCoord(cmd.x) || !isMapCoord(cmd.y)) return 'invalid';
       if (state.tick < player.spellReadyTick[cmd.spell]) return 'cooldown';
       if (player.gold < spellCost(state, cmd.spell)) return 'gold';
+      return null;
+    }
+    case 'summonHero': {
+      if (!LANES.includes(cmd.lane) || player.hero.unitId !== null) return 'invalid';
+      if (state.tick < player.hero.readyTick) return 'cooldown';
       return null;
     }
   }
@@ -199,17 +230,34 @@ function updateStructure(state: GameState, s: Structure, index: EntityIndex, hit
   }
 }
 
+/**
+ * Removes dead units and pays out for them. Only enemies deal damage, so the enemy side gets the
+ * bounty (whether a unit, a tower or a spell got the kill), and its hero gets XP if it's close by.
+ */
 function removeDeadUnits(state: GameState): void {
-  state.units = state.units.filter((u) => {
-    if (u.hp > 0) return true;
+  const dead = state.units.filter((u) => u.hp <= 0);
+  if (dead.length === 0) return;
+  state.units = state.units.filter((u) => u.hp > 0);
+
+  for (const u of dead) {
     state.events.push({ type: 'death', side: u.side, kind: 'unit', x: u.x, y: u.y });
-    // Only enemies deal damage, so the enemy side gets the bounty (whether a unit or a tower got the kill).
     const killer = enemyOf(u.side);
-    const bounty = UNITS[u.type].bounty;
+    if (isHero(u)) {
+      onHeroDied(state, u, killer);
+      continue;
+    }
+    const bounty = UNITS[u.type as UnitTypeId].bounty;
     state.players[killer].gold += bounty;
     state.events.push({ type: 'bounty', side: killer, amount: bounty, x: u.x, y: u.y });
-    return false;
-  });
+    awardXp(state, killer, bounty * HERO_RULES.xpPerBountyGold, u.x, u.y);
+  }
+}
+
+/** Units with regen (heroes) heal a little every tick, up to max HP. */
+function regenerate(state: GameState): void {
+  for (const u of state.units) {
+    if (u.stats.regen > 0 && u.hp > 0) u.hp = Math.min(u.maxHp, u.hp + u.stats.regen * DT);
+  }
 }
 
 function checkWinner(state: GameState): void {

@@ -145,7 +145,7 @@ function printAiGames({ createGame, step, CommandQueue, AiPlayer }) {
     while (s.tick < 30 * 60 * TICKS_PER_SECOND && s.winner === null) {
       for (const ai of ais) ai.update(s, queue);
       const commands = queue.takeDue(s.tick);
-      for (const c of commands) bought[c.unit] = (bought[c.unit] ?? 0) + 1;
+      for (const c of commands) if (c.type === 'sendUnit') bought[c.unit] = (bought[c.unit] ?? 0) + 1;
       step(s, commands);
       if (towerTick === null && s.events.some((e) => e.type === 'death' && e.kind === 'tower')) towerTick = s.tick;
     }

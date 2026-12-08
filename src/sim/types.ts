@@ -1,4 +1,4 @@
-import type { SpellId, Tier, UnitTypeId } from '../config';
+import type { HeroId, SpellId, Tier, UnitTypeId } from '../config';
 import type { Command } from './commands';
 
 /** 0 = Light (bottom-left), 1 = Dark (top-right). Anything per-player is an array indexed by Side. */
@@ -23,7 +23,8 @@ export interface Unit {
   kind: 'unit';
   id: number;
   side: Side;
-  type: UnitTypeId;
+  /** A unit type, or a hero id for heroes (see isHero). */
+  type: UnitTypeId | HeroId;
   lane: LaneId;
   x: number;
   y: number;
@@ -33,6 +34,8 @@ export interface Unit {
   hp: number;
   maxHp: number;
   radius: number;
+  /** This unit's own combat stats: copied from config at spawn; a hero's are recomputed on level-up. */
+  stats: CombatStats;
   /** Index into this side's waypoint list for the lane: the point the unit is walking toward. */
   waypoint: number;
   /** Sideways offset from the lane centre, fixed at spawn. */
@@ -43,6 +46,21 @@ export interface Unit {
   attackTimer: number;
   /** Temporary speed changes (spells now, hero abilities later). Expired ones are removed each tick. */
   buffs: Buff[];
+}
+
+/** The stats combat reads. Buffs apply on top (see moveSpeedOf / attackSpeedOf in units.ts). */
+export interface CombatStats {
+  damage: number;
+  /** World units, edge to edge. */
+  attackRange: number;
+  /** Seconds between attacks. */
+  attackCooldown: number;
+  /** World units per second. */
+  moveSpeed: number;
+  armor: number;
+  ranged: boolean;
+  /** HP per second (heroes only, so far). */
+  regen: number;
 }
 
 /**
@@ -99,7 +117,11 @@ export type GameEvent =
   /** A spell was cast; it lands at `landTick`. Both players see it (the pending spell is in the state). */
   | { type: 'spellCast'; side: Side; spell: SpellId; x: number; y: number; landTick: number }
   /** A spell landed. `affected` = how many units it hit. */
-  | { type: 'spellLanded'; side: Side; spell: SpellId; x: number; y: number; affected: number };
+  | { type: 'spellLanded'; side: Side; spell: SpellId; x: number; y: number; affected: number }
+  | { type: 'heroSummoned'; side: Side; lane: LaneId; x: number; y: number }
+  /** A hero died. It can be summoned again from `respawnTick`. */
+  | { type: 'heroDied'; side: Side; x: number; y: number; respawnTick: number }
+  | { type: 'heroLevelUp'; side: Side; level: number; x: number; y: number };
 
 export type RefusalReason =
   /** Not enough gold. */
@@ -120,6 +142,19 @@ export interface PlayerState {
   tier: Tier;
   /** Per spell: the tick from which this side can cast it again. */
   spellReadyTick: Record<SpellId, number>;
+  hero: HeroState;
+}
+
+/** A player's hero across the whole game. Level and XP are kept through deaths. */
+export interface HeroState {
+  id: HeroId;
+  level: number;
+  /** Total XP earned (see HERO_RULES.xpToReach). */
+  xp: number;
+  /** Id of the hero's unit while it is on the map, otherwise null. */
+  unitId: number | null;
+  /** First tick the hero can be summoned (after a death). */
+  readyTick: number;
 }
 
 /**

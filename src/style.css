@@ -554,3 +554,235 @@ button {
 .unit-card[hidden] {
   display: none;
 }
+
+/* --- Hero pick screen ---------------------------------------------------------- */
+
+#hero-pick {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.72);
+  overflow: auto;
+}
+
+#hero-pick[hidden] {
+  display: none;
+}
+
+#hero-pick .panel {
+  max-width: 980px;
+  padding: 22px 28px 26px;
+  text-align: center;
+  background: #121216;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+#hero-pick h1 {
+  margin: 0 0 4px;
+  font-size: 30px;
+  letter-spacing: 1px;
+}
+
+.hero-pick-hint {
+  margin: 0 0 16px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+#hero-pick-cards {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px;
+}
+
+.hero-card {
+  width: 290px;
+  padding: 12px 14px;
+  text-align: left;
+  color: var(--text);
+  background: #17171c;
+  border: 1px solid #3a3a44;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.hero-card:hover {
+  border-color: var(--gold);
+  background: #1e1e24;
+}
+
+.hero-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hero-card-name {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.hero-card-title {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.hero-card-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px 8px;
+  margin: 10px 0 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-card-attrs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.attr {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 3px 0;
+  background: #101014;
+  border: 1px solid #2c2c34;
+  border-radius: 4px;
+}
+
+.attr.primary {
+  border-color: var(--gold);
+}
+
+.attr-name {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.attr.primary .attr-name {
+  color: var(--gold);
+}
+
+.attr-value {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.attr-gain {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.hero-card-abilities {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.ability-when {
+  display: inline-block;
+  min-width: 44px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--gold);
+  text-transform: uppercase;
+}
+
+/* --- Hero panel (bottom bar, left of the units) ------------------------------ */
+
+#hero-panel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: #17171c;
+  border: 1px solid #3a3a44;
+  border-radius: 6px;
+}
+
+.hero-info {
+  width: 140px;
+}
+
+.hero-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.hero-name {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.hero-level {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--gold);
+}
+
+.hero-bar {
+  position: relative;
+  height: 6px;
+  margin-top: 4px;
+  background: #0b0b0e;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.hero-bar.hero-hp {
+  height: 12px;
+}
+
+.hero-bar-fill {
+  height: 100%;
+}
+
+.hero-xp .hero-bar-fill {
+  background: #b28bff;
+}
+
+.hero-hp .hero-bar-fill {
+  background: var(--light);
+}
+
+.hero-hp-text {
+  position: absolute;
+  inset: 0;
+  font-size: 10px;
+  line-height: 12px;
+  text-align: center;
+  color: #fff;
+  text-shadow: 0 0 2px #000;
+}
+
+.hero-summon {
+  width: 96px;
+  padding: 8px 6px;
+  font-size: 12px;
+  color: var(--muted);
+  background: #101014;
+  border: 1px solid #2c2c34;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.hero-summon.ready {
+  color: var(--text);
+  border-color: var(--gold);
+  box-shadow: 0 0 8px rgba(255, 211, 77, 0.3);
+}

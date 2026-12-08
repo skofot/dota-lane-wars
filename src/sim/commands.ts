@@ -10,7 +10,9 @@ export type Command =
   /** Unlocks the next unit tier. Tiers unlock in order, after a minimum game time, for gold. */
   | { type: 'unlockTier'; side: Side; tier: Tier }
   /** Casts a spell centred on (x, y). Coordinates must be whole numbers inside the map, so every client agrees. */
-  | { type: 'castSpell'; side: Side; spell: SpellId; x: number; y: number };
+  | { type: 'castSpell'; side: Side; spell: SpellId; x: number; y: number }
+  /** Puts the hero onto a lane. Only while it's off the map and its respawn time has passed. */
+  | { type: 'summonHero'; side: Side; lane: LaneId };
 
 export interface ScheduledCommand {
   /** The tick at whose start the command is applied. */

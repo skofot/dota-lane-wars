@@ -1,4 +1,4 @@
-import { COMBAT, UNITS } from '../config';
+import { COMBAT } from '../config';
 import type { Entity, GameState, Side, Structure, Unit } from './types';
 import { length } from './math';
 
@@ -30,12 +30,18 @@ export function isVulnerable(state: GameState, s: Structure): boolean {
   return [0, 1, 2].some((lane) => towers.filter((t) => t.lane === lane).every((t) => !t.alive));
 }
 
-/** Nearest living enemy unit within `range` (edge-to-edge) of `from`, or null. */
-export function nearestEnemyUnit(state: GameState, from: Entity, side: Side, range: number): Unit | null {
+/** Nearest living enemy unit within `range` (edge-to-edge) of `from`, or null. `accept` can rule units out. */
+export function nearestEnemyUnit(
+  state: GameState,
+  from: Entity,
+  side: Side,
+  range: number,
+  accept: (u: Unit) => boolean = () => true,
+): Unit | null {
   let best: Unit | null = null;
   let bestDist = range;
   for (const u of state.units) {
-    if (u.side === side || u.hp <= 0) continue;
+    if (u.side === side || u.hp <= 0 || !accept(u)) continue;
     const d = edgeDistance(from, u);
     if (d <= bestDist) {
       best = u;
@@ -70,10 +76,12 @@ export interface Hit {
  * Applies all of a tick's hits at once. Everything attacks first, then all damage lands together,
  * so no side gets an edge from acting earlier in the list (two units can kill each other).
  */
-export function applyHits(state: GameState, hits: Hit[]): void {
+/** Returns the structures destroyed by these hits. */
+export function applyHits(state: GameState, hits: Hit[]): Structure[] {
+  const destroyed: Structure[] = [];
   for (const { target, amount } of hits) {
     if (target.kind === 'unit') {
-      target.hp -= afterArmor(amount, UNITS[target.type].armor);
+      target.hp -= afterArmor(amount, target.stats.armor);
       continue;
     }
     // Safety net: invulnerable or already destroyed structures never take damage.
@@ -81,9 +89,11 @@ export function applyHits(state: GameState, hits: Hit[]): void {
     target.hp = Math.max(0, target.hp - amount);
     if (target.hp === 0) {
       target.alive = false;
+      destroyed.push(target);
       state.events.push({ type: 'death', side: target.side, kind: target.kind, x: target.x, y: target.y });
     }
   }
+  return destroyed;
 }
 
 /**

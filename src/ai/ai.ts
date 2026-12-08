@@ -1,5 +1,7 @@
 import { AI, SIM, TIERS, UNITS, UNITS_BY_TIER, type AiDifficulty, type AiLevel, type UnitRole, type UnitTypeId } from '../config';
 import type { CommandQueue } from '../sim/commands';
+import { isHeroType } from '../sim/heroes';
+import { checkCommand } from '../sim/sim';
 import { BASE_POSITIONS } from '../sim/map';
 import { mulberry32 } from '../sim/rng';
 import { enemyOf, LANES, type GameState, type LaneId, type Side } from '../sim/types';
@@ -17,6 +19,8 @@ import { length } from '../sim/math';
 
 /** Value of a unit when weighing lane strength. Creeps are free, so they get a fixed value. */
 const CREEP_VALUE = 12;
+/** Value of a hero when weighing lane strength. */
+const HERO_VALUE = 250;
 /** Distance from one base to the other, used to measure how far a unit has pushed. */
 const BASE_DISTANCE = length(BASE_POSITIONS[1].x - BASE_POSITIONS[0].x, BASE_POSITIONS[1].y - BASE_POSITIONS[0].y);
 
@@ -57,6 +61,10 @@ export class AiPlayer {
   }
 
   private think(state: GameState, commands: CommandQueue): void {
+    // Placeholder until the hero AI step: summon the hero whenever possible, on the lane it would send units to.
+    const summon = { type: 'summonHero' as const, side: this.side, lane: this.pickLane(state).lane };
+    if (checkCommand(state, summon) === null) commands.schedule(state.tick, summon);
+
     const player = state.players[this.side];
     let gold = player.gold;
     const available = TIERS.filter((t) => t <= player.tier).flatMap((t) => UNITS_BY_TIER[t]);
@@ -124,7 +132,7 @@ export class AiPlayer {
     let threat = 0;
     for (const u of state.units) {
       if (u.lane !== lane) continue;
-      const value = u.type === 'creep' ? CREEP_VALUE : UNITS[u.type].cost;
+      const value = u.type === 'creep' ? CREEP_VALUE : isHeroType(u.type) ? HERO_VALUE : UNITS[u.type].cost;
       if (u.side === enemy) {
         // Enemies near our base count up to twice as much as ones near theirs.
         const closeness = 1 - Math.min(1, length(u.x - home.x, u.y - home.y) / BASE_DISTANCE);
