@@ -8,10 +8,12 @@
 //   npm run balance                        current config
 //   npm run balance -- try.json            with overrides layered on top of config.ts
 //   npm run balance -- try.json --skip-ai  skip the slower AI games (sections 3 and 4)
+//   npm run balance -- --heroes-only       only section 4 (add --hero-games=12 for less noise)
 //
 // An overrides file changes values for this run only, so you can try numbers before editing config.ts:
 //   { "units": { "wolf": { "damage": 12 } }, "structures": { "tower": { "hp": 700 } },
-//     "economy": { "payoutInterval": 8 }, "combat": { "aggroRange": 120 } }
+//     "economy": { "payoutInterval": 8 }, "combat": { "aggroRange": 120 },
+//     "heroes": { "gorran": { "baseHp": 600, "abilities": { "active": { "cooldown": 10 } } } } }
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -19,13 +21,15 @@ import { createServer } from 'vite';
 
 const args = process.argv.slice(2);
 const skipAi = args.includes('--skip-ai');
+const heroesOnly = args.includes('--heroes-only');
 const overridesPath = args.find((a) => !a.startsWith('--'));
 
 const FIGHT_GOLD = 240; // each side's budget in the fight table
 const FIGHT_SEEDS = 12; // fights per matchup and per map side
 const AI_GAMES = 16;
 const AI_DIFFICULTY = 'normal';
-const HERO_GAMES_PER_PAIRING = 4; // per ordered pair of different heroes (6 pairings)
+/** Games per ordered pair of different heroes (6 pairings). More = less noise, slower. --hero-games=N */
+const HERO_GAMES_PER_PAIRING = Number(args.find((a) => a.startsWith('--hero-games='))?.split('=')[1] ?? 4);
 const TICKS_PER_SECOND = 20;
 
 // Load the TypeScript sim through Vite's module loader (no server is started).
@@ -41,10 +45,12 @@ try {
   // Tier 1 for now; tier-vs-tier comparisons come with the tier balance pass.
   const UNIT_ORDER = cfg.UNITS_BY_TIER[1];
 
-  printFightTable({ createGame, step, UNITS, UNIT_ORDER });
-  printTowerCosts({ createGame, step, UNITS, UNIT_ORDER });
+  if (!heroesOnly) {
+    printFightTable({ createGame, step, UNITS, UNIT_ORDER });
+    printTowerCosts({ createGame, step, UNITS, UNIT_ORDER });
+  }
   if (!skipAi) {
-    printAiGames({ createGame, step, CommandQueue, AiPlayer });
+    if (!heroesOnly) printAiGames({ createGame, step, CommandQueue, AiPlayer });
     printHeroGames({ createGame, step, CommandQueue, AiPlayer, HERO_ORDER: cfg.HERO_ORDER, HERO_RULES: cfg.HERO_RULES });
   }
 } finally {
@@ -57,7 +63,16 @@ function applyOverrides(cfg, ov) {
   for (const [kind, values] of Object.entries(ov.structures ?? {})) Object.assign(cfg.STRUCTURES[kind], values);
   Object.assign(cfg.ECONOMY, ov.economy ?? {});
   Object.assign(cfg.COMBAT, ov.combat ?? {});
+  for (const [id, values] of Object.entries(ov.heroes ?? {})) deepAssign(cfg.HEROES[id], values);
   if (Object.keys(ov).length) console.log('Overrides:', JSON.stringify(ov), '\n');
+}
+
+/** Like Object.assign, but merges nested objects (hero attributes and abilities) instead of replacing them. */
+function deepAssign(target, values) {
+  for (const [key, value] of Object.entries(values)) {
+    if (value && typeof value === 'object' && !Array.isArray(value) && target[key]) deepAssign(target[key], value);
+    else target[key] = value;
+  }
 }
 
 /** A game with no creep waves and unlimited gold, for controlled experiments. */
