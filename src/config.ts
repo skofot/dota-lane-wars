@@ -397,7 +397,7 @@ export const HEROES: Record<HeroId, HeroStats> = {
     title: 'Strength · melee brawler',
     primary: 'str',
     ranged: false,
-    baseHp: 400, baseDamage: 20, baseArmor: 1, baseRegen: 1,
+    baseHp: 600, baseDamage: 20, baseArmor: 2.5, baseRegen: 1,
     baseAttackCooldown: 1.6, attackRange: 20, moveSpeed: 44, radius: 14,
     attributes: { str: { base: 24, perLevel: 3 }, agi: { base: 14, perLevel: 1.5 }, int: { base: 14, perLevel: 1.2 } },
     abilities: {
@@ -455,7 +455,7 @@ export const HEROES: Record<HeroId, HeroStats> = {
       },
       active: {
         name: 'Storm Chain', description: 'Lightning that leaps between several enemies.',
-        kind: 'chain', targets: 5, jumpRange: 110, damage: 90, falloff: 0.85, cooldown: 9, minTargets: 2, castOnHero: true,
+        kind: 'chain', targets: 5, jumpRange: 110, damage: 70, falloff: 0.85, cooldown: 10.5, minTargets: 2, castOnHero: true,
       },
       ultimate: {
         name: 'Skyfall', description: 'Calls down a large, telegraphed strike after a delay.',
