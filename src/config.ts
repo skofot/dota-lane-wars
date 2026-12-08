@@ -228,21 +228,28 @@ export type SpellEffect =
    */
   | { kind: 'buff'; targets: 'own' | 'enemy'; moveSpeed: number; attackSpeed: number; duration: number };
 
-export interface SpellStats {
-  name: string;
-  /** One-line description for the HUD. */
-  description: string;
+/**
+ * A circular area effect, telegraphed to both players while it waits to land.
+ * Player spells are these; so are area hero abilities (Skyfall).
+ */
+export interface AreaEffectStats {
   /** Area of effect, in world units. */
   radius: number;
   /** Seconds between the cast and the effect. The area is shown to both players meanwhile. 0 = instant. */
   delay: number;
   /** Seconds the area stays after landing, applying its effect every tick. 0 = a single hit. */
   lingers: number;
+  effect: SpellEffect;
+}
+
+export interface SpellStats extends AreaEffectStats {
+  name: string;
+  /** One-line description for the HUD. */
+  description: string;
   /** Seconds before the same side can cast this spell again. */
   cooldown: number;
   /** Gold cost rises with game time: base + perMinute * whole minutes played, capped at max. */
   cost: { base: number; perMinute: number; max: number };
-  effect: SpellEffect;
 }
 
 export const SPELLS: Record<SpellId, SpellStats> = {
@@ -339,6 +346,27 @@ export type HeroActive = HeroAbilityInfo & {
     | { kind: 'chain'; targets: number; jumpRange: number; damage: number; falloff: number }
   );
 
+/**
+ * Ultimates are cast automatically like actives: at least `minTargets` enemy units in range, or the
+ * enemy hero if `castOnHero`. Intelligence shortens `cooldown` and strengthens area damage.
+ */
+export type HeroUltimate = HeroAbilityInfo & {
+  cooldown: number;
+  minTargets: number;
+  castOnHero: boolean;
+} & (
+    /**
+     * Buffs the hero for `duration` seconds once enough enemies are within `triggerRadius`.
+     * `damageTaken`: multiplier on all damage the hero takes (0.6 = 40% less).
+     */
+    | { kind: 'selfBuff'; triggerRadius: number; duration: number; attackSpeed: number; moveSpeed: number; damageTaken: number }
+    /**
+     * A telegraphed area, like a player spell, aimed at the densest group of enemies within `castRange`
+     * of the hero. Damage and healing are multiplied by the hero's ability power.
+     */
+    | { kind: 'area'; castRange: number; area: AreaEffectStats }
+  );
+
 export interface HeroStats {
   name: string;
   /** Short role line for the pick screen. */
@@ -360,7 +388,7 @@ export interface HeroStats {
   /** Value at level 1 and gain per level. */
   attributes: Record<Attribute, { base: number; perLevel: number }>;
   /** Passive from level 1, active from level 3 (see HERO_RULES.activeLevel), ultimate from level 6. */
-  abilities: { passive: HeroPassive; active: HeroActive; ultimate: HeroAbilityInfo };
+  abilities: { passive: HeroPassive; active: HeroActive; ultimate: HeroUltimate };
 }
 
 export const HEROES: Record<HeroId, HeroStats> = {
@@ -381,7 +409,11 @@ export const HEROES: Record<HeroId, HeroStats> = {
         name: 'Quake Slam', description: 'Slams the ground, stunning nearby enemies.',
         kind: 'slam', radius: 75, damage: 50, stunSeconds: 1.5, cooldown: 14, minTargets: 3, castOnHero: true,
       },
-      ultimate: { name: 'Hellfire Fury', description: 'Takes less damage and attacks faster for a few seconds.' },
+      ultimate: {
+        name: 'Hellfire Fury', description: 'Takes less damage and attacks faster for a few seconds.',
+        kind: 'selfBuff', triggerRadius: 90, duration: 8, attackSpeed: 1.5, moveSpeed: 1.1, damageTaken: 0.6,
+        cooldown: 50, minTargets: 4, castOnHero: true,
+      },
     },
   },
   vessa: {
@@ -401,7 +433,11 @@ export const HEROES: Record<HeroId, HeroStats> = {
         name: 'Arrow Fan', description: 'Looses arrows that hit every enemy in a cone ahead.',
         kind: 'cone', range: 170, angle: 50, damage: 70, cooldown: 10, minTargets: 3, castOnHero: true,
       },
-      ultimate: { name: 'Hail of Arrows', description: 'Attacks much faster for a few seconds.' },
+      ultimate: {
+        name: 'Hail of Arrows', description: 'Attacks much faster for a few seconds.',
+        kind: 'selfBuff', triggerRadius: 130, duration: 6, attackSpeed: 2.2, moveSpeed: 1, damageTaken: 1,
+        cooldown: 45, minTargets: 4, castOnHero: true,
+      },
     },
   },
   thundershade: {
@@ -421,7 +457,12 @@ export const HEROES: Record<HeroId, HeroStats> = {
         name: 'Storm Chain', description: 'Lightning that leaps between several enemies.',
         kind: 'chain', targets: 5, jumpRange: 110, damage: 90, falloff: 0.85, cooldown: 9, minTargets: 2, castOnHero: true,
       },
-      ultimate: { name: 'Skyfall', description: 'Calls down a large, telegraphed strike after a delay.' },
+      ultimate: {
+        name: 'Skyfall', description: 'Calls down a large, telegraphed strike after a delay.',
+        kind: 'area', castRange: 260,
+        area: { radius: 100, delay: 1.5, lingers: 0, effect: { kind: 'damage', flat: 140, maxHpFraction: 0.1 } },
+        cooldown: 60, minTargets: 4, castOnHero: true,
+      },
     },
   },
 };
@@ -433,8 +474,9 @@ export function isHeroType(type: string): type is HeroId {
 
 export const HERO_RULES = {
   maxLevel: 10,
-  /** Level at which the active ability unlocks. */
+  /** Levels at which the active ability and the ultimate unlock. */
   activeLevel: 3,
+  ultimateLevel: 6,
   /** Total XP needed to reach each level, indexed by level (index 0 unused, level 1 = 0 XP). */
   xpToReach: [0, 0, 200, 500, 900, 1400, 2000, 2700, 3500, 4400, 5400],
   /** A hero gains XP when an enemy dies within this distance of it, whoever got the kill. */

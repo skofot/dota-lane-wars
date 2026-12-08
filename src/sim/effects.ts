@@ -39,7 +39,12 @@ export function enemiesInCone(
   });
 }
 
-/** Spell and ability damage: ignores armor. Rounded so HP stays readable. */
+/** Spell and ability damage: ignores armor, but not damage reduction. Rounded so HP stays readable. */
 export function magicDamage(u: Unit, amount: number): void {
-  u.hp -= Math.round(amount);
+  u.hp -= Math.round(amount * damageTakenOf(u));
+}
+
+/** Multiplier on all damage a unit takes, from buffs (1 = normal). */
+export function damageTakenOf(u: Unit): number {
+  return u.buffs.reduce((mult, b) => mult * (b.damageTaken ?? 1), 1);
 }

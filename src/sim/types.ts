@@ -1,4 +1,7 @@
 import type { HeroId, SpellId, Tier, UnitTypeId } from '../config';
+
+/** Who made an area effect: a player's spell, or a hero ability. */
+export type AreaSource = { kind: 'spell'; spell: SpellId } | { kind: 'hero'; hero: HeroId };
 import type { Command } from './commands';
 
 /** 0 = Light (bottom-left), 1 = Dark (top-right). Anything per-player is an array indexed by Side. */
@@ -74,6 +77,8 @@ export interface Buff {
   attackSpeed: number;
   /** A stunned unit neither moves nor attacks (its attack timer still counts down). */
   stun?: boolean;
+  /** Multiplier on all damage the unit takes (0.6 = 40% less). Default 1. */
+  damageTaken?: number;
   /** The buff is gone from this tick on. */
   untilTick: number;
 }
@@ -118,9 +123,9 @@ export type GameEvent =
   | { type: 'creepWave' }
   | { type: 'bounty'; side: Side; amount: number; x: number; y: number }
   /** A spell was cast; it lands at `landTick`. Both players see it (the pending spell is in the state). */
-  | { type: 'spellCast'; side: Side; spell: SpellId; x: number; y: number; landTick: number }
+  | { type: 'spellCast'; side: Side; source: AreaSource; x: number; y: number; landTick: number }
   /** A spell landed. `affected` = how many units it hit. */
-  | { type: 'spellLanded'; side: Side; spell: SpellId; x: number; y: number; affected: number }
+  | { type: 'spellLanded'; side: Side; source: AreaSource; x: number; y: number; affected: number }
   | { type: 'heroSummoned'; side: Side; lane: LaneId; x: number; y: number }
   /** A hero died. It can be summoned again from `respawnTick`. */
   | { type: 'heroDied'; side: Side; x: number; y: number; respawnTick: number }
@@ -133,7 +138,7 @@ export type GameEvent =
       type: 'heroAbility';
       side: Side;
       hero: HeroId;
-      ability: 'active';
+      ability: 'active' | 'ultimate';
       x: number;
       y: number;
       dirX: number;
@@ -173,8 +178,9 @@ export interface HeroState {
   unitId: number | null;
   /** First tick the hero can be summoned (after a death). */
   readyTick: number;
-  /** First tick the active ability can be cast again. Keeps counting while the hero is dead. */
+  /** First tick the active ability / ultimate can be cast again. Keep counting while the hero is dead. */
   activeReadyTick: number;
+  ultimateReadyTick: number;
 }
 
 /**
@@ -184,7 +190,9 @@ export interface HeroState {
 export interface ActiveSpell {
   id: number;
   side: Side;
-  spell: SpellId;
+  source: AreaSource;
+  /** Multiplier on damage and healing (a hero's ability power; 1 for player spells). */
+  power: number;
   x: number;
   y: number;
   castTick: number;

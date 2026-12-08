@@ -1,12 +1,26 @@
-import { SIM, SPELLS, type SpellEffect, type SpellId } from '../config';
+import { HEROES, SIM, SPELLS, type AreaEffectStats, type SpellEffect, type SpellId } from '../config';
 import { length } from './math';
 import { magicDamage, unitsInCircle } from './effects';
 import { addBuff } from './units';
-import type { ActiveSpell, GameState, Side } from './types';
+import type { ActiveSpell, AreaSource, GameState, Side } from './types';
 
-// Spells: a cast puts an ActiveSpell into the state. It lands `delay` seconds later, and if it
-// lingers, keeps applying its effect every tick until it ends. Keeping spells in the state (not in the
-// renderer) means both players see the same telegraph, and a saved or synced game includes them.
+// Area effects: player spells, and hero abilities that work like them (Skyfall).
+// A cast puts an ActiveSpell into the state. It lands `delay` seconds later, and if it lingers, keeps
+// applying its effect every tick until it ends. Keeping them in the state (not in the renderer) means
+// both players see the same telegraph, and a saved or synced game includes them.
+
+/** The area stats behind a source: a player spell, or a hero's area ultimate. */
+export function areaStats(source: AreaSource): AreaEffectStats {
+  if (source.kind === 'spell') return SPELLS[source.spell];
+  const ult = HEROES[source.hero].abilities.ultimate;
+  if (ult.kind !== 'area') throw new Error(`${source.hero}'s ultimate is not an area effect`);
+  return ult.area;
+}
+
+/** Buff source key for an area effect (buffs from the same source refresh instead of stacking). */
+function buffSource(source: AreaSource): string {
+  return source.kind === 'spell' ? source.spell : `${source.hero}:ultimate`;
+}
 
 /** Gold cost of a spell right now. Rises with game time, capped. */
 export function spellCost(state: GameState, spell: SpellId): number {
@@ -20,17 +34,24 @@ export function spellCooldownLeft(state: GameState, side: Side, spell: SpellId):
   return Math.max(0, state.players[side].spellReadyTick[spell] - state.tick) / SIM.tickRate;
 }
 
-/** Pays for and schedules a spell. The command has already been checked (see checkCommand). */
+/** Pays for and schedules a player's spell. The command has already been checked (see checkCommand). */
 export function castSpell(state: GameState, side: Side, spell: SpellId, x: number, y: number): void {
-  const stats = SPELLS[spell];
   const player = state.players[side];
   player.gold -= spellCost(state, spell);
-  player.spellReadyTick[spell] = state.tick + ticks(stats.cooldown);
+  player.spellReadyTick[spell] = state.tick + ticks(SPELLS[spell].cooldown);
+  startArea(state, side, { kind: 'spell', spell }, 1, x, y);
+}
 
+/**
+ * Starts an area effect at whole-number (x, y). `power` multiplies its damage and healing.
+ * Shared by player spells and hero abilities.
+ */
+export function startArea(state: GameState, side: Side, source: AreaSource, power: number, x: number, y: number): void {
+  const stats = areaStats(source);
   const landTick = state.tick + ticks(stats.delay);
   const endTick = landTick + Math.max(1, ticks(stats.lingers));
-  state.spells.push({ id: state.nextId++, side, spell, x, y, castTick: state.tick, landTick, endTick });
-  state.events.push({ type: 'spellCast', side, spell, x, y, landTick });
+  state.spells.push({ id: state.nextId++, side, source, power, x, y, castTick: state.tick, landTick, endTick });
+  state.events.push({ type: 'spellCast', side, source, x, y, landTick });
 }
 
 /**
@@ -42,7 +63,7 @@ export function updateSpells(state: GameState): void {
     if (state.tick < s.landTick) continue;
     const affected = applyEffect(state, s);
     if (state.tick === s.landTick) {
-      state.events.push({ type: 'spellLanded', side: s.side, spell: s.spell, x: s.x, y: s.y, affected });
+      state.events.push({ type: 'spellLanded', side: s.side, source: s.source, x: s.x, y: s.y, affected });
     }
   }
   state.spells = state.spells.filter((s) => state.tick + 1 < s.endTick);
@@ -50,7 +71,7 @@ export function updateSpells(state: GameState): void {
 
 /** Applies a spell's effect once. Returns how many units (and towers) it touched. */
 function applyEffect(state: GameState, s: ActiveSpell): number {
-  const stats = SPELLS[s.spell];
+  const stats = areaStats(s.source);
   const effect: SpellEffect = stats.effect;
   const inArea = unitsInCircle(state, s.x, s.y, stats.radius);
   let affected = 0;
@@ -59,7 +80,7 @@ function applyEffect(state: GameState, s: ActiveSpell): number {
     case 'damage':
       for (const u of inArea) {
         if (u.side === s.side) continue;
-        magicDamage(u, effect.flat + u.maxHp * effect.maxHpFraction);
+        magicDamage(u, (effect.flat + u.maxHp * effect.maxHpFraction) * s.power);
         affected++;
       }
       break;
@@ -67,7 +88,7 @@ function applyEffect(state: GameState, s: ActiveSpell): number {
     case 'heal':
       for (const u of inArea) {
         if (u.side !== s.side) continue;
-        u.hp = Math.min(u.maxHp, u.hp + Math.round(effect.flat + u.maxHp * effect.maxHpFraction));
+        u.hp = Math.min(u.maxHp, u.hp + Math.round((effect.flat + u.maxHp * effect.maxHpFraction) * s.power));
         affected++;
       }
       // Towers only: the Ancient can't be repaired, and destroyed towers stay destroyed.
@@ -83,7 +104,7 @@ function applyEffect(state: GameState, s: ActiveSpell): number {
       const untilTick = state.tick + ticks(effect.duration);
       for (const u of inArea) {
         if ((effect.targets === 'own') !== (u.side === s.side)) continue;
-        addBuff(u, { source: s.spell, moveSpeed: effect.moveSpeed, attackSpeed: effect.attackSpeed, untilTick });
+        addBuff(u, { source: buffSource(s.source), moveSpeed: effect.moveSpeed, attackSpeed: effect.attackSpeed, untilTick });
         affected++;
       }
       break;

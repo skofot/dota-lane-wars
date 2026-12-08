@@ -1,4 +1,5 @@
 import { COMBAT } from '../config';
+import { damageTakenOf } from './effects';
 import type { Entity, GameState, Side, Structure, Unit } from './types';
 import { length } from './math';
 
@@ -81,7 +82,7 @@ export function applyHits(state: GameState, hits: Hit[]): Structure[] {
   const destroyed: Structure[] = [];
   for (const { target, amount } of hits) {
     if (target.kind === 'unit') {
-      target.hp -= afterArmor(amount, target.stats.armor);
+      target.hp -= afterArmor(amount, target.stats.armor) * damageTakenOf(target);
       continue;
     }
     // Safety net: invulnerable or already destroyed structures never take damage.

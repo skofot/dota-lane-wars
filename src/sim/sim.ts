@@ -44,7 +44,7 @@ export function createGame(seed = SIM.seed, heroes: readonly HeroId[] = [HERO_OR
       tier: 1 as const,
       spellReadyTick: Object.fromEntries(SPELL_ORDER.map((id) => [id, 0])) as Record<SpellId, number>,
       // The first summon is free and possible from the start.
-      hero: { id: heroes[side], level: 1, xp: 0, unitId: null, readyTick: 0, activeReadyTick: 0 },
+      hero: { id: heroes[side], level: 1, xp: 0, unitId: null, readyTick: 0, activeReadyTick: 0, ultimateReadyTick: 0 },
     })),
     nextPayoutTick: PAYOUT_TICKS,
     nextWaveTick: Math.round(CREEP_WAVES.firstWaveAt * SIM.tickRate),

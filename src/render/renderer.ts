@@ -2,8 +2,9 @@ import { HEROES, MAP, SIM, SPELLS, type HeroId, type SpellId } from '../config';
 import { drawUnitShape, polygon } from './unitShapes';
 import { isVulnerable } from '../sim/combat';
 import { isHeroType } from '../sim/heroes';
+import { areaStats } from '../sim/spells';
 import { BASE_POSITIONS, LANE_PATHS } from '../sim/map';
-import { LANES, type GameEvent, type GameState, type ActiveSpell, type LaneId, type Side, type Vec, type Structure, type Unit } from '../sim/types';
+import { LANES, type GameEvent, type GameState, type ActiveSpell, type AreaSource, type LaneId, type Side, type Vec, type Structure, type Unit } from '../sim/types';
 
 // Draws the game state. Reads the state, never changes it.
 
@@ -27,10 +28,20 @@ const HERO_ACTIVE_COLORS: Record<HeroId, string> = {
   thundershade: '#9fd0ff',
 };
 
-/** Buff rings around units are coloured by where the buff came from; stuns are always yellow. */
+/** Colour of an area effect: the spell's own colour, or the casting hero's. */
+function areaColor(source: AreaSource): string {
+  return source.kind === 'spell' ? SPELL_COLORS[source.spell] : HERO_ACTIVE_COLORS[source.hero];
+}
+
+/**
+ * Buff rings around units are coloured by where the buff came from: a spell's colour, or for hero
+ * abilities ("gorran:ultimate") the hero's colour. Stuns are always yellow.
+ */
 function buffColor(source: string, stun: boolean): string {
   if (stun) return '#fff27a';
-  return source in SPELL_COLORS ? SPELL_COLORS[source as SpellId] : '#ffffff';
+  if (source in SPELL_COLORS) return SPELL_COLORS[source as SpellId];
+  const hero = source.split(':')[0];
+  return hero in HERO_ACTIVE_COLORS ? HERO_ACTIVE_COLORS[hero as HeroId] : '#ffffff';
 }
 
 /** Units are drawn this much larger than their collision radius, so they read at map scale. */
@@ -121,6 +132,8 @@ export class Renderer {
       if (e.type === 'attack') {
         this.effects.push(e.ranged ? { ...e, kind: 'shot', start: now, duration: 180 } : { ...e, kind: 'hit', start: now, duration: 140 });
         if (e.crit) this.effects.push({ kind: 'crit', side: e.side, x: e.toX, y: e.toY, start: now, duration: 700 });
+      } else if (e.type === 'heroAbility' && e.ability === 'ultimate') {
+        this.effects.push({ kind: 'heroUltimate', side: e.side, hero: e.hero, x: e.x, y: e.y, points: e.points, start: now, duration: 1100 });
       } else if (e.type === 'heroAbility') {
         this.effects.push({
           kind: 'heroActive', side: e.side, hero: e.hero, x: e.x, y: e.y, dirX: e.dirX, dirY: e.dirY,
@@ -134,7 +147,7 @@ export class Renderer {
       } else if (e.type === 'heroDied' || e.type === 'heroSummoned') {
         this.effects.push({ kind: 'death', side: e.side, x: e.x, y: e.y, big: true, start: now, duration: 700 });
       } else if (e.type === 'spellLanded') {
-        this.effects.push({ kind: 'spell', side: e.side, spell: e.spell, x: e.x, y: e.y, start: now, duration: 550 });
+        this.effects.push({ kind: 'spell', side: e.side, source: e.source, x: e.x, y: e.y, start: now, duration: 550 });
       } else if (e.type === 'bounty' && e.side === localSide) {
         this.effects.push({ kind: 'gold', side: e.side, x: e.x, y: e.y, amount: e.amount, start: now, duration: 900 });
       }
@@ -330,9 +343,9 @@ export class Renderer {
       return;
     }
     const { ctx } = this;
-    const r = SPELLS[sp.spell].radius;
+    const r = areaStats(sp.source).radius;
     const progress = Math.min(1, Math.max(0, (now - sp.castTick) / Math.max(1, sp.landTick - sp.castTick)));
-    const color = SPELL_COLORS[sp.spell];
+    const color = areaColor(sp.source);
 
     if (layer === 'ground') {
       ctx.fillStyle = SIDE_COLORS[sp.side].glow;
@@ -360,8 +373,8 @@ export class Renderer {
 
   private drawLingeringArea(sp: ActiveSpell, now: number, layer: 'ground' | 'rim'): void {
     const { ctx } = this;
-    const r = SPELLS[sp.spell].radius;
-    const color = SPELL_COLORS[sp.spell];
+    const r = areaStats(sp.source).radius;
+    const color = areaColor(sp.source);
     const secondsLeft = (sp.endTick - now) / SIM.tickRate;
     const fade = Math.min(1, Math.max(0, secondsLeft / 0.6));
 
@@ -456,6 +469,18 @@ export class Renderer {
       ctx.beginPath();
       ctx.arc(x, y, r + 3 + i * 3, 0, Math.PI * 2);
       ctx.stroke();
+      if (b.source.endsWith(':ultimate')) {
+        // A hero's ultimate buff also gets a pulsing aura, so it reads at a glance.
+        const pulse = (Math.sin(performance.now() / 120) + 1) / 2;
+        ctx.save();
+        ctx.globalAlpha = 0.35 + 0.35 * pulse;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(x, y, r + 7 + pulse * 3, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        ctx.lineWidth = 2;
+      }
     });
   }
 
@@ -506,6 +531,8 @@ export class Renderer {
         ctx.globalAlpha = 1;
       } else if (fx.kind === 'heroActive') {
         this.drawHeroActive(fx, t);
+      } else if (fx.kind === 'heroUltimate') {
+        this.drawHeroUltimate(fx, t);
       } else if (fx.kind === 'levelUp') {
         // A golden ring rising out of the hero, and "Level n" floating up.
         ctx.globalAlpha = 1 - t;
@@ -524,9 +551,9 @@ export class Renderer {
         ctx.globalAlpha = 1;
       } else if (fx.kind === 'spell') {
         // Impact: a bright flash filling the area, then a ring bursting outward.
-        const r = SPELLS[fx.spell].radius;
+        const r = areaStats(fx.source).radius;
         ctx.globalAlpha = 0.55 * (1 - t);
-        ctx.fillStyle = SPELL_COLORS[fx.spell];
+        ctx.fillStyle = areaColor(fx.source);
         ctx.beginPath();
         ctx.arc(fx.x, fx.y, r, 0, Math.PI * 2);
         ctx.fill();
@@ -621,6 +648,41 @@ export class Renderer {
     ctx.restore();
   }
 
+  /** An ultimate going off: a double burst around the hero, its name above, and a bolt to an area target. */
+  private drawHeroUltimate(fx: Extract<Effect, { kind: 'heroUltimate' }>, t: number): void {
+    const { ctx } = this;
+    const color = HERO_ACTIVE_COLORS[fx.hero];
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 1 - t;
+    for (const delay of [0, 0.2]) {
+      const k = Math.max(0, Math.min(1, (t - delay) * 2));
+      if (k === 0) continue;
+      ctx.lineWidth = 4 * (1 - k) + 1;
+      ctx.beginPath();
+      ctx.arc(fx.x, fx.y, 14 + k * 55, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    for (const p of fx.points) {
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(fx.x, fx.y);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+    }
+    const name = HEROES[fx.hero].abilities.ultimate.name;
+    ctx.globalAlpha = Math.min(1, 2 * (1 - t));
+    ctx.fillStyle = color;
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 3;
+    ctx.font = 'bold 15px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    const y = fx.y - 34 - t * 14;
+    ctx.strokeText(name, fx.x, y);
+    ctx.fillText(name, fx.x, y);
+    ctx.restore();
+  }
+
   private drawHealthBar(cx: number, y: number, width: number, hp: number, maxHp: number, side: Side): void {
     const { ctx } = this;
     const h = 4;
@@ -644,9 +706,10 @@ type Effect =
   | (EffectTiming & { kind: 'hit'; side: Side; fromX: number; fromY: number; toX: number; toY: number })
   | (EffectTiming & { kind: 'death'; side: Side; x: number; y: number; big: boolean })
   | (EffectTiming & { kind: 'gold'; side: Side; x: number; y: number; amount: number })
-  | (EffectTiming & { kind: 'spell'; side: Side; spell: SpellId; x: number; y: number })
+  | (EffectTiming & { kind: 'spell'; side: Side; source: AreaSource; x: number; y: number })
   | (EffectTiming & { kind: 'levelUp'; side: Side; x: number; y: number; level: number })
   | (EffectTiming & { kind: 'crit'; side: Side; x: number; y: number })
+  | (EffectTiming & { kind: 'heroUltimate'; side: Side; hero: HeroId; x: number; y: number; points: Vec[] })
   | (EffectTiming & {
       kind: 'heroActive';
       side: Side;
