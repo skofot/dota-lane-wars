@@ -1,4 +1,6 @@
 import { ECONOMY, TIER_UNLOCKS, TIERS, UNITS, UNITS_BY_TIER, type AiDifficulty, type Tier, type UnitTypeId } from '../config';
+import { SIDE_COLORS } from '../render/renderer';
+import { drawUnitShape } from '../render/unitShapes';
 import type { Command } from '../sim/commands';
 import { gameSeconds, secondsToPayout, secondsToWave } from '../sim/sim';
 import {
@@ -77,9 +79,10 @@ export class Hud {
         card.className = `unit-card tier-${tier}`;
         card.title = `${u.hp} HP · ${u.damage} dmg every ${u.attackCooldown}s · range ${u.attackRange} · speed ${u.moveSpeed}`;
         card.innerHTML = `
-          <div class="unit-top"><kbd>${i + 1}</kbd><span class="unit-icon ${u.role}"></span><span class="unit-name">${u.name}</span></div>
+          <div class="unit-top"><kbd>${i + 1}</kbd><canvas class="unit-icon"></canvas><span class="unit-name">${u.name}</span></div>
           <div class="unit-role">${u.description}</div>
           <div class="unit-price"><span class="cost">${u.cost}g</span><span class="bonus">+${u.incomeBonus} income</span></div>`;
+        drawIcon(card.querySelector('canvas')!, id);
         card.addEventListener('click', () => callbacks.onBuy(id));
         keepFocusOnGame(card);
         unitBox.append(card);
@@ -173,6 +176,17 @@ export class Hud {
     this.lastStructureHtml.set(panel, html);
     panel.innerHTML = html;
   }
+}
+
+/** Draws the unit's map shape into a card icon, so cards and map always match. */
+function drawIcon(canvas: HTMLCanvasElement, type: UnitTypeId): void {
+  const size = 22;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = canvas.height = size * dpr;
+  canvas.style.width = canvas.style.height = `${size}px`;
+  const ctx = canvas.getContext('2d')!;
+  ctx.scale(dpr, dpr);
+  drawUnitShape(ctx, { type, x: size / 2, y: size / 2 + 1.5, r: 6, heading: 0, fill: SIDE_COLORS[0].main });
 }
 
 /** Seconds as m:ss. */

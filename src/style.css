@@ -308,24 +308,10 @@ button {
   color: var(--light);
 }
 
-/* Small shape icons matching how each unit is drawn on the map. */
+/* Unit icons are small canvases drawn with the map's unit shapes (see hud.ts drawIcon). */
 .unit-icon {
   display: inline-block;
-  width: 12px;
-  height: 12px;
-  background: var(--light);
-}
-
-.unit-icon.melee {
-  border-radius: 50%;
-}
-
-.unit-icon.ranged {
-  clip-path: polygon(50% 0, 100% 100%, 0 100%);
-}
-
-.unit-icon.raider {
-  clip-path: polygon(100% 50%, 0 0, 30% 50%, 0 100%);
+  flex: none;
 }
 
 #bottom-bar .hint {

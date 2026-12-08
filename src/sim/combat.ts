@@ -1,3 +1,4 @@
+import { COMBAT, UNITS } from '../config';
 import type { Entity, GameState, Side, Structure, Unit } from './types';
 import { length } from './math';
 
@@ -72,7 +73,7 @@ export interface Hit {
 export function applyHits(state: GameState, hits: Hit[]): void {
   for (const { target, amount } of hits) {
     if (target.kind === 'unit') {
-      target.hp -= amount;
+      target.hp -= afterArmor(amount, UNITS[target.type].armor);
       continue;
     }
     // Safety net: invulnerable or already destroyed structures never take damage.
@@ -83,6 +84,14 @@ export function applyHits(state: GameState, hits: Hit[]): void {
       state.events.push({ type: 'death', side: target.side, kind: target.kind, x: target.x, y: target.y });
     }
   }
+}
+
+/**
+ * Armor takes a flat amount off every hit, but a hit always does at least COMBAT.minDamageFraction of
+ * its damage. Many small hits (cheap units) lose much more to armor than a few big ones.
+ */
+export function afterArmor(amount: number, armor: number): number {
+  return Math.max(amount - armor, amount * COMBAT.minDamageFraction);
 }
 
 /** Looks up a unit or structure by id. Builds an index once per tick (see sim.step). */

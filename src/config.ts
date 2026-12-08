@@ -74,6 +74,8 @@ export interface UnitStats {
   radius: number;
   /** Ranged units fire a visible projectile; melee units hit directly. */
   ranged: boolean;
+  /** Flat damage taken off every hit this unit receives (see COMBAT.minDamageFraction). */
+  armor: number;
 }
 
 export const UNITS: Record<UnitTypeId, UnitStats> = {
@@ -81,73 +83,73 @@ export const UNITS: Record<UnitTypeId, UnitStats> = {
   grunt: {
     name: 'Grunt', tier: 1, role: 'melee', description: 'Melee · beats Archers',
     cost: 20, incomeBonus: 2, bounty: 4,
-    hp: 120, damage: 12, attackRange: 18, attackCooldown: 1.0, moveSpeed: 45, radius: 9, ranged: false,
+    hp: 120, damage: 12, attackRange: 18, attackCooldown: 1.0, moveSpeed: 45, radius: 9, ranged: false, armor: 0,
   },
   archer: {
     name: 'Archer', tier: 1, role: 'ranged', description: 'Ranged · beats Knights',
     cost: 35, incomeBonus: 4, bounty: 6,
-    hp: 90, damage: 16, attackRange: 90, attackCooldown: 1.0, moveSpeed: 42, radius: 8, ranged: true,
+    hp: 90, damage: 16, attackRange: 90, attackCooldown: 1.0, moveSpeed: 42, radius: 8, ranged: true, armor: 0,
   },
   knight: {
     name: 'Knight', tier: 1, role: 'tank', description: 'Tank · beats Grunts',
     cost: 60, incomeBonus: 7, bounty: 10,
-    hp: 400, damage: 16, attackRange: 20, attackCooldown: 1.3, moveSpeed: 36, radius: 12, ranged: false,
+    hp: 400, damage: 16, attackRange: 20, attackCooldown: 1.3, moveSpeed: 36, radius: 12, ranged: false, armor: 0,
   },
   wolf: {
     name: 'Wolf', tier: 1, role: 'raider', description: 'Fast tower raider',
     cost: 25, incomeBonus: 3, bounty: 4,
-    hp: 95, damage: 13, attackRange: 14, attackCooldown: 0.5, moveSpeed: 85, radius: 7, ranged: false,
+    hp: 95, damage: 13, attackRange: 14, attackCooldown: 0.5, moveSpeed: 85, radius: 7, ranged: false, armor: 0,
   },
 
   // --- Tier 2 (placeholder stats: Tier 1 scaled up; real stats come in step 2) ----------
   berserker: {
     name: 'Berserker', tier: 2, role: 'melee', description: 'Melee · beats Crossbows',
     cost: 45, incomeBonus: 5, bounty: 9,
-    hp: 270, damage: 27, attackRange: 18, attackCooldown: 1.0, moveSpeed: 45, radius: 10, ranged: false,
+    hp: 228, damage: 23, attackRange: 18, attackCooldown: 1.0, moveSpeed: 45, radius: 10.5, ranged: false, armor: 2,
   },
   crossbow: {
     name: 'Crossbowman', tier: 2, role: 'ranged', description: 'Ranged · beats Ogres',
     cost: 80, incomeBonus: 8, bounty: 14,
-    hp: 200, damage: 36, attackRange: 95, attackCooldown: 1.0, moveSpeed: 42, radius: 9, ranged: true,
+    hp: 171, damage: 30, attackRange: 90, attackCooldown: 1.0, moveSpeed: 42, radius: 9.0, ranged: true, armor: 2,
   },
   ogre: {
     name: 'Ogre', tier: 2, role: 'tank', description: 'Tank · beats Berserkers',
     cost: 135, incomeBonus: 14, bounty: 22,
-    hp: 900, damage: 36, attackRange: 20, attackCooldown: 1.3, moveSpeed: 36, radius: 14, ranged: false,
+    hp: 730, damage: 29, attackRange: 20, attackCooldown: 1.3, moveSpeed: 36, radius: 14.0, ranged: false, armor: 2,
   },
   warg: {
     name: 'Warg Rider', tier: 2, role: 'raider', description: 'Fast tower raider',
     cost: 55, incomeBonus: 6, bounty: 9,
-    hp: 210, damage: 29, attackRange: 14, attackCooldown: 0.5, moveSpeed: 85, radius: 8, ranged: false,
+    hp: 180, damage: 25, attackRange: 14, attackCooldown: 0.5, moveSpeed: 85, radius: 8.0, ranged: false, armor: 2,
   },
 
   // --- Tier 3 (placeholder stats) --------------------------------------------------
   champion: {
     name: 'Champion', tier: 3, role: 'melee', description: 'Melee · beats Sorcerers',
     cost: 90, incomeBonus: 9, bounty: 18,
-    hp: 540, damage: 54, attackRange: 20, attackCooldown: 1.0, moveSpeed: 45, radius: 11, ranged: false,
+    hp: 372, damage: 37, attackRange: 18, attackCooldown: 1.0, moveSpeed: 45, radius: 11.5, ranged: false, armor: 4.5,
   },
   sorcerer: {
     name: 'Sorcerer', tier: 3, role: 'ranged', description: 'Ranged · beats Golems',
     cost: 160, incomeBonus: 16, bounty: 28,
-    hp: 400, damage: 72, attackRange: 100, attackCooldown: 1.0, moveSpeed: 42, radius: 10, ranged: true,
+    hp: 307, damage: 55, attackRange: 90, attackCooldown: 1.0, moveSpeed: 42, radius: 10.5, ranged: true, armor: 4.5,
   },
   golem: {
     name: 'Stone Golem', tier: 3, role: 'tank', description: 'Tank · beats Champions',
     cost: 270, incomeBonus: 27, bounty: 45,
-    hp: 1800, damage: 72, attackRange: 22, attackCooldown: 1.3, moveSpeed: 36, radius: 16, ranged: false,
+    hp: 1240, damage: 50, attackRange: 20, attackCooldown: 1.3, moveSpeed: 36, radius: 15.5, ranged: false, armor: 4.5,
   },
   drake: {
     name: 'Drake', tier: 3, role: 'raider', description: 'Fast tower raider',
     cost: 110, incomeBonus: 11, bounty: 18,
-    hp: 420, damage: 58, attackRange: 16, attackCooldown: 0.5, moveSpeed: 85, radius: 9, ranged: false,
+    hp: 294, damage: 40, attackRange: 14, attackCooldown: 0.5, moveSpeed: 85, radius: 9.0, ranged: false, armor: 4.5,
   },
 
   // --- Not buyable ---------------------------------------------------------------
   creep: {
     name: 'Creep', tier: 0, role: 'melee', description: 'Free lane wave',
     cost: 0, incomeBonus: 0, bounty: 2,
-    hp: 90, damage: 9, attackRange: 16, attackCooldown: 1.0, moveSpeed: 40, radius: 7, ranged: false,
+    hp: 90, damage: 9, attackRange: 16, attackCooldown: 1.0, moveSpeed: 40, radius: 7, ranged: false, armor: 0,
   },
 };
 
@@ -179,6 +181,8 @@ export const COMBAT = {
   aggroRange: 110,
   /** A unit gives up chasing an enemy unit that gets further away than this. */
   leashRange: 170,
+  /** However much armor a target has, a hit always does at least this fraction of its damage. */
+  minDamageFraction: 0.25,
 };
 
 export interface StructureStats {

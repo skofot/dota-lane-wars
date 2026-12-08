@@ -1,4 +1,5 @@
-import { MAP, UNITS, type UnitRole } from '../config';
+import { MAP } from '../config';
+import { drawUnitShape, polygon } from './unitShapes';
 import { isVulnerable } from '../sim/combat';
 import { BASE_POSITIONS, LANE_PATHS } from '../sim/map';
 import { LANES, type GameEvent, type GameState, type LaneId, type Side, type Structure, type Unit } from '../sim/types';
@@ -13,13 +14,6 @@ export const SIDE_COLORS = [
 /** Units are drawn this much larger than their collision radius, so they read at map scale. */
 const UNIT_DRAW_SCALE = 1.35;
 
-/** How each role is drawn. Placeholder art: swap for sprites later. Tier shows through size (radius in config). */
-const ROLE_SHAPES: Record<UnitRole, 'circle' | 'triangle' | 'square' | 'dart'> = {
-  melee: 'circle',
-  ranged: 'triangle',
-  tank: 'square',
-  raider: 'dart',
-};
 
 export interface RenderOptions {
   /** 0..1: how far we are between the last sim tick and the next, for smooth movement. */
@@ -208,6 +202,7 @@ export class Renderer {
       ctx.fillStyle = '#2b2925';
       ctx.strokeStyle = '#0b0b0b';
       ctx.lineWidth = 2;
+      ctx.beginPath();
       polygon(ctx, s.x, s.y, s.radius * 0.8, 5, 0.4);
       ctx.fill();
       ctx.stroke();
@@ -231,10 +226,12 @@ export class Renderer {
 
     if (s.kind === 'ancient') {
       // Octagon with a bright core.
+      ctx.beginPath();
       polygon(ctx, s.x, s.y, s.radius, 8, Math.PI / 8);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = c.main;
+      ctx.beginPath();
       polygon(ctx, s.x, s.y, s.radius * 0.45, 4, 0);
       ctx.fill();
     } else {
@@ -250,38 +247,16 @@ export class Renderer {
   }
 
   private drawUnit(u: Unit, alpha: number): void {
-    const { ctx } = this;
     const { x, y } = lerpPos(u, alpha);
-    const r = u.radius * UNIT_DRAW_SCALE;
-    // Creeps use the darker team colour so bought units stand out.
-    ctx.fillStyle = u.type === 'creep' ? SIDE_COLORS[u.side].creep : SIDE_COLORS[u.side].main;
-    ctx.strokeStyle = '#0b0b0b';
-    ctx.lineWidth = 2;
-    switch (ROLE_SHAPES[UNITS[u.type].role]) {
-      case 'circle':
-        ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
-        break;
-      case 'triangle':
-        polygon(ctx, x, y, r * 1.25, 3, -Math.PI / 2);
-        break;
-      case 'square':
-        polygon(ctx, x, y, r * 1.2, 4, Math.PI / 4);
-        break;
-      case 'dart': {
-        const a = heading(u);
-        const point = (ang: number, len: number) => [x + Math.cos(a + ang) * len, y + Math.sin(a + ang) * len] as const;
-        ctx.beginPath();
-        ctx.moveTo(...point(0, r * 1.6));
-        ctx.lineTo(...point(2.5, r * 1.1));
-        ctx.lineTo(...point(Math.PI, r * 0.35));
-        ctx.lineTo(...point(-2.5, r * 1.1));
-        ctx.closePath();
-        break;
-      }
-    }
-    ctx.fill();
-    ctx.stroke();
+    drawUnitShape(this.ctx, {
+      type: u.type,
+      x,
+      y,
+      r: u.radius * UNIT_DRAW_SCALE,
+      heading: heading(u),
+      // Creeps use the darker team colour so bought units stand out.
+      fill: u.type === 'creep' ? SIDE_COLORS[u.side].creep : SIDE_COLORS[u.side].main,
+    });
   }
 
   private drawEffects(now: number): void {
@@ -378,14 +353,3 @@ function lerpPos(u: Unit, alpha: number): { x: number; y: number } {
   return { x: u.prevX + (u.x - u.prevX) * alpha, y: u.prevY + (u.y - u.prevY) * alpha };
 }
 
-function polygon(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, sides: number, rotation: number): void {
-  ctx.beginPath();
-  for (let i = 0; i < sides; i++) {
-    const a = rotation + (i / sides) * Math.PI * 2;
-    const px = x + Math.cos(a) * r;
-    const py = y + Math.sin(a) * r;
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
-  ctx.closePath();
-}
