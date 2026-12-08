@@ -1,12 +1,13 @@
 // Balance report: runs the real sim headless (no browser, no dev server) and prints
 //  1. equal-gold fights between every unit type and two mixed armies,
 //  2. how much gold of each unit it takes to kill an undefended outer tower,
-//  3. AI vs AI games (win split, game length, first tower, units bought).
+//  3. AI vs AI games (win split, game length, first tower, units bought),
+//  4. heroes in AI vs AI games: every pairing of different heroes, from both sides of the map.
 //
 // Usage:
 //   npm run balance                        current config
 //   npm run balance -- try.json            with overrides layered on top of config.ts
-//   npm run balance -- try.json --skip-ai  skip the slower AI games
+//   npm run balance -- try.json --skip-ai  skip the slower AI games (sections 3 and 4)
 //
 // An overrides file changes values for this run only, so you can try numbers before editing config.ts:
 //   { "units": { "wolf": { "damage": 12 } }, "structures": { "tower": { "hp": 700 } },
@@ -24,6 +25,7 @@ const FIGHT_GOLD = 240; // each side's budget in the fight table
 const FIGHT_SEEDS = 12; // fights per matchup and per map side
 const AI_GAMES = 16;
 const AI_DIFFICULTY = 'normal';
+const HERO_GAMES_PER_PAIRING = 4; // per ordered pair of different heroes (6 pairings)
 const TICKS_PER_SECOND = 20;
 
 // Load the TypeScript sim through Vite's module loader (no server is started).
@@ -41,7 +43,10 @@ try {
 
   printFightTable({ createGame, step, UNITS, UNIT_ORDER });
   printTowerCosts({ createGame, step, UNITS, UNIT_ORDER });
-  if (!skipAi) printAiGames({ createGame, step, CommandQueue, AiPlayer });
+  if (!skipAi) {
+    printAiGames({ createGame, step, CommandQueue, AiPlayer });
+    printHeroGames({ createGame, step, CommandQueue, AiPlayer, HERO_ORDER: cfg.HERO_ORDER, HERO_RULES: cfg.HERO_RULES });
+  }
 } finally {
   await vite.close();
 }
@@ -159,4 +164,82 @@ function printAiGames({ createGame, step, CommandQueue, AiPlayer }) {
   console.log(`  Game length: avg ${avg(lengths)} min (shortest ${Math.min(...lengths).toFixed(1)}, longest ${Math.max(...lengths).toFixed(1)})`);
   console.log(`  First tower falls: avg ${avg(firstTower)} min`);
   console.log(`  Units bought: ${Object.entries(bought).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+}
+
+/**
+ * Plays every pairing of two different heroes, each from both sides of the map, and reports per hero:
+ * win rate, level over time, deaths, how long it spent on the map, and how often its abilities fired.
+ */
+function printHeroGames({ createGame, step, CommandQueue, AiPlayer, HERO_ORDER, HERO_RULES }) {
+  const pairings = HERO_ORDER.flatMap((a) => HERO_ORDER.filter((b) => b !== a).map((b) => [a, b]));
+  const games = pairings.length * HERO_GAMES_PER_PAIRING;
+  console.log(`
+== Heroes in AI vs AI (${AI_DIFFICULTY}), ${games} games ==`);
+  const minute = 60 * TICKS_PER_SECOND;
+  const stats = Object.fromEntries(
+    HERO_ORDER.map((id) => [id, { games: 0, wins: 0, deaths: 0, heroKills: 0, actives: 0, ults: 0, onMap: 0, ticks: 0, at5: [], at10: [], end: [], l3: [], l6: [] }]),
+  );
+
+  let seed = 0;
+  for (const [a, b] of pairings) {
+    for (let i = 0; i < HERO_GAMES_PER_PAIRING; i++, seed++) {
+      const heroes = [a, b];
+      const s = createGame(900 + seed, heroes);
+      const queue = new CommandQueue();
+      const ais = [new AiPlayer(0, AI_DIFFICULTY, 7 + seed), new AiPlayer(1, AI_DIFFICULTY, 301 + seed)];
+      const reached = [{}, {}];
+
+      while (s.tick < 30 * minute && s.winner === null) {
+        for (const ai of ais) ai.update(s, queue);
+        step(s, queue.takeDue(s.tick));
+        for (const side of [0, 1]) {
+          const h = s.players[side].hero;
+          const st = stats[heroes[side]];
+          if (h.unitId !== null) st.onMap++;
+          if (s.tick === 5 * minute) st.at5.push(h.level);
+          if (s.tick === 10 * minute) st.at10.push(h.level);
+          for (const lvl of [HERO_RULES.activeLevel, HERO_RULES.ultimateLevel]) {
+            if (h.level >= lvl && reached[side][lvl] === undefined) reached[side][lvl] = s.tick;
+          }
+        }
+        for (const e of s.events) {
+          if (e.type === 'heroDied') {
+            stats[heroes[e.side]].deaths++;
+            stats[heroes[1 - e.side]].heroKills++;
+          }
+          if (e.type === 'heroAbility') stats[heroes[e.side]][e.ability === 'active' ? 'actives' : 'ults']++;
+        }
+      }
+      for (const side of [0, 1]) {
+        const st = stats[heroes[side]];
+        st.games++;
+        st.ticks += s.tick;
+        if (s.winner === side) st.wins++;
+        st.end.push(s.players[side].hero.level);
+        if (reached[side][HERO_RULES.activeLevel] !== undefined) st.l3.push(reached[side][HERO_RULES.activeLevel] / minute);
+        if (reached[side][HERO_RULES.ultimateLevel] !== undefined) st.l6.push(reached[side][HERO_RULES.ultimateLevel] / minute);
+      }
+    }
+  }
+
+  const avg = (arr, digits = 1) => (arr.length ? (arr.reduce((x, y) => x + y, 0) / arr.length).toFixed(digits) : '—');
+  const per = (n, g) => (n / g).toFixed(1);
+  console.log('  hero          win%  lvl@5m lvl@10m lvl@end  lv3 at  lv6 at  deaths  hero kills  on map  actives  ults   (per game)');
+  for (const id of HERO_ORDER) {
+    const st = stats[id];
+    const cols = [
+      `${Math.round((st.wins / st.games) * 100)}%`.padStart(4),
+      avg(st.at5).padStart(7),
+      avg(st.at10).padStart(7),
+      avg(st.end).padStart(7),
+      `${avg(st.l3)}m`.padStart(7),
+      `${avg(st.l6)}m`.padStart(7),
+      per(st.deaths, st.games).padStart(7),
+      per(st.heroKills, st.games).padStart(11),
+      `${Math.round((st.onMap / st.ticks) * 100)}%`.padStart(7),
+      per(st.actives, st.games).padStart(8),
+      per(st.ults, st.games).padStart(5),
+    ];
+    console.log(`  ${id.padEnd(13)} ${cols.join(' ')}`);
+  }
 }

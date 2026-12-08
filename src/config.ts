@@ -524,14 +524,16 @@ export interface AiLevel {
   pushWeight: number;
   /** Random noise added to each lane's score; higher = less predictable. */
   laneNoise: number;
+  /** Seconds the AI waits, once its hero can be summoned, before summoning it. */
+  heroSummonDelay: number;
 }
 
 export const AI: { difficulty: AiDifficulty; levels: Record<AiDifficulty, AiLevel> } = {
   /** Default difficulty. Override in the browser with ?ai=easy|normal|hard. */
   difficulty: 'normal',
   levels: {
-    easy: { thinkInterval: 4, maxBuysPerThink: 1, saveChance: 0.1, smartLaneChance: 0.4, defendWeight: 0.6, pushWeight: 0.4, laneNoise: 0.6 },
-    normal: { thinkInterval: 2, maxBuysPerThink: 2, saveChance: 0.3, smartLaneChance: 0.75, defendWeight: 1, pushWeight: 0.7, laneNoise: 0.35 },
-    hard: { thinkInterval: 1, maxBuysPerThink: 4, saveChance: 0.45, smartLaneChance: 0.95, defendWeight: 1.2, pushWeight: 1, laneNoise: 0.15 },
+    easy: { thinkInterval: 4, maxBuysPerThink: 1, saveChance: 0.1, smartLaneChance: 0.4, defendWeight: 0.6, pushWeight: 0.4, laneNoise: 0.6, heroSummonDelay: 6 },
+    normal: { thinkInterval: 2, maxBuysPerThink: 2, saveChance: 0.3, smartLaneChance: 0.75, defendWeight: 1, pushWeight: 0.7, laneNoise: 0.35, heroSummonDelay: 2 },
+    hard: { thinkInterval: 1, maxBuysPerThink: 4, saveChance: 0.45, smartLaneChance: 0.95, defendWeight: 1.2, pushWeight: 1, laneNoise: 0.15, heroSummonDelay: 0 },
   },
 };

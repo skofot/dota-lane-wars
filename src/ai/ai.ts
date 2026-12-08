@@ -16,6 +16,9 @@ import { length } from '../sim/math';
 //  2. Pick units with weighted randomness: fighters when defending, tanks and runners when pushing,
 //     and less of whatever it bought last, so it mixes unit types.
 //  3. Spend until out of gold, sometimes saving up for a pricier unit instead.
+//
+// The hero is summoned (checked every tick, after a delay set by difficulty) on the lane that most
+// needs defending or is the best push. Its abilities cast themselves, so the AI does nothing else with it.
 
 /** Value of a unit when weighing lane strength. Creeps are free, so they get a fixed value. */
 const CREEP_VALUE = 12;
@@ -43,6 +46,8 @@ export class AiPlayer {
   private rngState: number;
   private nextThinkTick = 0;
   private lastRole: UnitRole | null = null;
+  /** Tick from which the hero could be summoned, while it waits off the map; null while it's on the map. */
+  private heroAvailableSince: number | null = null;
 
   constructor(
     readonly side: Side,
@@ -55,16 +60,51 @@ export class AiPlayer {
 
   /** Call once per sim tick, before stepping. Schedules commands when it's time to think. */
   update(state: GameState, commands: CommandQueue): void {
-    if (state.winner !== null || state.tick < this.nextThinkTick) return;
+    if (state.winner !== null) return;
+    this.updateHero(state, commands);
+    if (state.tick < this.nextThinkTick) return;
     this.nextThinkTick = state.tick + Math.round(this.level.thinkInterval * SIM.tickRate);
     this.think(state, commands);
   }
 
-  private think(state: GameState, commands: CommandQueue): void {
-    // Placeholder until the hero AI step: summon the hero whenever possible, on the lane it would send units to.
-    const summon = { type: 'summonHero' as const, side: this.side, lane: this.pickLane(state).lane };
-    if (checkCommand(state, summon) === null) commands.schedule(state.tick, summon);
+  /** Summons the hero once it has been available for `heroSummonDelay` seconds. */
+  private updateHero(state: GameState, commands: CommandQueue): void {
+    const hero = state.players[this.side].hero;
+    if (hero.unitId !== null || state.tick < hero.readyTick) {
+      this.heroAvailableSince = null;
+      return;
+    }
+    this.heroAvailableSince ??= state.tick;
+    if (state.tick < this.heroAvailableSince + Math.round(this.level.heroSummonDelay * SIM.tickRate)) return;
 
+    const summon = { type: 'summonHero' as const, side: this.side, lane: this.pickHeroLane(state) };
+    if (checkCommand(state, summon) === null) commands.schedule(state.tick, summon);
+  }
+
+  /**
+   * The lane with the most threat (enemies winning there, or our towers hurt), or the best push
+   * (enemy towers already hurt), whichever scores higher. Weaker AIs sometimes just pick at random.
+   */
+  private pickHeroLane(state: GameState): LaneId {
+    const lanes = LANES.map((lane) => this.analyseLane(state, lane));
+    if (this.random() >= this.level.smartLaneChance) return lanes[Math.floor(this.random() * lanes.length)].lane;
+
+    const { defendWeight, pushWeight, laneNoise } = this.level;
+    let best = lanes[0];
+    let bestScore = -Infinity;
+    for (const info of lanes) {
+      const defend = defendWeight * (Math.max(0, info.threat) + info.ourTowerDamage);
+      const push = pushWeight * info.enemyTowerDamage;
+      const score = Math.max(defend, push) + laneNoise * this.random();
+      if (score > bestScore) {
+        best = info;
+        bestScore = score;
+      }
+    }
+    return best.lane;
+  }
+
+  private think(state: GameState, commands: CommandQueue): void {
     const player = state.players[this.side];
     let gold = player.gold;
     const available = TIERS.filter((t) => t <= player.tier).flatMap((t) => UNITS_BY_TIER[t]);
