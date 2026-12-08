@@ -77,6 +77,7 @@ export type GameEvent =
   /** A buy was refused because the side couldn't afford it. */
   | { type: 'cantAfford'; side: Side; unit: UnitTypeId }
   | { type: 'payout'; side: Side; amount: number }
+  | { type: 'creepWave' }
   | { type: 'bounty'; side: Side; amount: number; x: number; y: number };
 
 export interface PlayerState {
@@ -95,6 +96,8 @@ export interface GameState {
   players: PlayerState[];
   /** Tick at which the next income payout happens (for both sides at once). */
   nextPayoutTick: number;
+  /** Tick at which the next creep wave spawns (for both sides, on every lane). */
+  nextWaveTick: number;
   /** Events from the most recent tick only. */
   events: GameEvent[];
   /** Set when an Ancient falls. The sim stops advancing once this is set. */

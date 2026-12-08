@@ -58,17 +58,29 @@ export function nearestVulnerableStructure(state: GameState, from: Entity, side:
   return best;
 }
 
-export function dealDamage(state: GameState, target: Entity, amount: number): void {
-  if (target.kind === 'unit') {
-    target.hp -= amount;
-    return;
-  }
-  // Safety net: invulnerable structures never take damage, whoever is attacking them.
-  if (!isVulnerable(state, target)) return;
-  target.hp = Math.max(0, target.hp - amount);
-  if (target.hp === 0) {
-    target.alive = false;
-    state.events.push({ type: 'death', side: target.side, kind: target.kind, x: target.x, y: target.y });
+/** An attack that has landed this tick but not been applied yet. */
+export interface Hit {
+  target: Entity;
+  amount: number;
+}
+
+/**
+ * Applies all of a tick's hits at once. Everything attacks first, then all damage lands together,
+ * so no side gets an edge from acting earlier in the list (two units can kill each other).
+ */
+export function applyHits(state: GameState, hits: Hit[]): void {
+  for (const { target, amount } of hits) {
+    if (target.kind === 'unit') {
+      target.hp -= amount;
+      continue;
+    }
+    // Safety net: invulnerable or already destroyed structures never take damage.
+    if (!isVulnerable(state, target)) continue;
+    target.hp = Math.max(0, target.hp - amount);
+    if (target.hp === 0) {
+      target.alive = false;
+      state.events.push({ type: 'death', side: target.side, kind: target.kind, x: target.x, y: target.y });
+    }
   }
 }
 

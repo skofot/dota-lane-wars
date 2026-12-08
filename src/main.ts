@@ -1,5 +1,6 @@
 import './style.css';
-import { UNIT_ORDER, type UnitTypeId } from './config';
+import { AI, UNIT_ORDER, type AiDifficulty, type UnitTypeId } from './config';
+import { AiPlayer } from './ai/ai';
 import { CommandQueue } from './sim/commands';
 import { createGame, DT, step } from './sim/sim';
 import { enemyOf, SIDE_NAMES, type LaneId, type Side } from './sim/types';
@@ -20,11 +21,21 @@ const gameOverText = document.querySelector<HTMLElement>('#game-over-text')!;
 const restartButton = document.querySelector<HTMLButtonElement>('#restart')!;
 
 const renderer = new Renderer(canvas);
+/** A fresh seed per game, so games differ. The sim stays deterministic for a given seed. */
+const newSeed = () => (Math.random() * 2 ** 32) | 0;
+
 let commands = new CommandQueue();
-let state = createGame();
+let state = createGame(newSeed());
 let selectedLane: LaneId = 1;
 
-const hud = new Hud(LOCAL_SIDE, {
+/** Difficulty from the URL (?ai=easy|normal|hard), else the default in config. */
+const difficulty: AiDifficulty = (() => {
+  const fromUrl = new URLSearchParams(location.search).get('ai');
+  return fromUrl && fromUrl in AI.levels ? (fromUrl as AiDifficulty) : AI.difficulty;
+})();
+let ai = new AiPlayer(enemyOf(LOCAL_SIDE), difficulty, newSeed());
+
+const hud = new Hud(LOCAL_SIDE, difficulty, {
   onSelectLane: (lane) => (selectedLane = lane),
   onBuy: (unit) => sendUnit(LOCAL_SIDE, unit),
 });
@@ -50,8 +61,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code in LANE_KEYS) {
     selectedLane = LANE_KEYS[e.code];
   } else if (e.code in UNIT_KEYS) {
-    // Debug until the AI exists: Shift sends the unit for the Dark side instead.
-    sendUnit(e.shiftKey ? enemyOf(LOCAL_SIDE) : LOCAL_SIDE, UNIT_KEYS[e.code]);
+    sendUnit(LOCAL_SIDE, UNIT_KEYS[e.code]);
   }
 });
 
@@ -66,8 +76,9 @@ function showGameOver(winner: Side): void {
 }
 
 function restart(): void {
-  state = createGame();
+  state = createGame(newSeed());
   commands = new CommandQueue();
+  ai = new AiPlayer(enemyOf(LOCAL_SIDE), difficulty, newSeed());
   renderer.clearEffects();
   gameOver.hidden = true;
 }
@@ -84,6 +95,7 @@ function frame(now: number): void {
 
   let ticks = 0;
   while (accumulator >= DT && ticks < MAX_TICKS_PER_FRAME) {
+    ai.update(state, commands);
     step(state, commands.takeDue(state.tick));
     renderer.addEvents(state.events, LOCAL_SIDE);
     for (const e of state.events) {

@@ -17,6 +17,7 @@
             <div class="payout-track"><div id="payout-bar"></div></div>
             <span id="payout-text">10s</span>
           </div>
+          <div class="wave"><span class="label">Creeps in</span> <span id="wave-text">0s</span></div>
         </div>
       </div>
 
@@ -31,7 +32,7 @@
           <div id="structures-you"></div>
         </div>
         <div class="structures-side enemy">
-          <span class="label">Enemy</span>
+          <span class="label">Enemy · AI <span id="difficulty"></span></span>
           <div id="structures-enemy"></div>
         </div>
       </div>
@@ -41,7 +42,7 @@
 
     <footer id="bottom-bar">
       <div id="units"></div>
-      <div class="hint"><kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>4</kbd> sends for Dark (debug, until the AI exists)</div>
+      <div class="hint">AI difficulty: add <code>?ai=easy</code>, <code>?ai=normal</code> or <code>?ai=hard</code> to the URL</div>
     </footer>
 
     <div id="game-over" hidden>

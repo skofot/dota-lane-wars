@@ -1,11 +1,12 @@
-import { ECONOMY, SIM, STRUCTURES, UNITS } from '../config';
-import { buildIndex, dealDamage, edgeDistance, isAlive, nearestEnemyUnit, type EntityIndex } from './combat';
+import { CREEP_WAVES, ECONOMY, SIM, STRUCTURES, UNIT_ORDER, UNITS } from '../config';
+import { applyHits, buildIndex, edgeDistance, isAlive, nearestEnemyUnit, type EntityIndex, type Hit } from './combat';
 import type { Command } from './commands';
 import { BASE_POSITIONS, lanePath, pathLength, pointAlongPath } from './map';
-import { separateUnits, spawnUnit, updateUnit } from './units';
+import { decideUnit, moveUnit, separateUnits, spawnUnit } from './units';
 import { enemyOf, LANES, SIDES, type GameState, type LaneId, type Side, type Structure } from './types';
 
 const PAYOUT_TICKS = Math.round(ECONOMY.payoutInterval * SIM.tickRate);
+const WAVE_TICKS = Math.round(CREEP_WAVES.interval * SIM.tickRate);
 
 /** Seconds per tick. The sim only ever advances by exactly this much. */
 export const DT = 1 / SIM.tickRate;
@@ -19,6 +20,7 @@ export function createGame(seed = SIM.seed): GameState {
     structures: [],
     players: SIDES.map(() => ({ gold: ECONOMY.startGold, income: ECONOMY.startIncome })),
     nextPayoutTick: PAYOUT_TICKS,
+    nextWaveTick: Math.round(CREEP_WAVES.firstWaveAt * SIM.tickRate),
     events: [],
     winner: null,
   };
@@ -41,25 +43,29 @@ export function createGame(seed = SIM.seed): GameState {
 
 /**
  * Advances the game by one tick, applying the given commands first.
- * Order matters for determinism: commands, units, structures, separation, cleanup.
+ * Order: commands, creep wave, units and structures choose attacks, all hits land together,
+ * separation, cleanup.
  */
 export function step(state: GameState, commands: Command[]): void {
   state.events = [];
   if (state.winner !== null) return;
 
   for (const cmd of commands) applyCommand(state, cmd);
+  if (state.tick >= state.nextWaveTick) spawnCreepWave(state);
 
   const index = buildIndex(state);
   for (const u of state.units) {
     u.prevX = u.x;
     u.prevY = u.y;
   }
-  for (const u of state.units) {
-    if (u.hp > 0) updateUnit(state, u, index, DT);
-  }
+  const hits: Hit[] = [];
+  // Units first all decide (from the same snapshot), then all move.
+  const plans = state.units.map((u) => decideUnit(state, u, index, hits, DT));
+  state.units.forEach((u, i) => moveUnit(u, plans[i], DT));
   for (const s of state.structures) {
-    if (s.alive) updateStructure(state, s, index);
+    if (s.alive) updateStructure(state, s, index, hits);
   }
+  applyHits(state, hits);
   separateUnits(state.units);
   removeDeadUnits(state);
   checkWinner(state);
@@ -71,6 +77,21 @@ export function step(state: GameState, commands: Command[]): void {
 /** Seconds until the next income payout. */
 export function secondsToPayout(state: GameState): number {
   return (state.nextPayoutTick - state.tick) / SIM.tickRate;
+}
+
+/** Seconds until the next creep wave. */
+export function secondsToWave(state: GameState): number {
+  return (state.nextWaveTick - state.tick) / SIM.tickRate;
+}
+
+function spawnCreepWave(state: GameState): void {
+  for (const side of SIDES) {
+    for (const lane of LANES) {
+      CREEP_WAVES.composition.forEach((type, i) => spawnUnit(state, side, type, lane, i));
+    }
+  }
+  state.nextWaveTick += WAVE_TICKS;
+  state.events.push({ type: 'creepWave' });
 }
 
 function payIncome(state: GameState): void {
@@ -88,6 +109,7 @@ function applyCommand(state: GameState, cmd: Command): void {
       // Commands are requests: the sim checks them, so a client can't spend gold it doesn't have.
       const player = state.players[cmd.side];
       const stats = UNITS[cmd.unit];
+      if (!UNIT_ORDER.includes(cmd.unit)) break; // not a buyable unit (e.g. creeps)
       if (player.gold < stats.cost) {
         state.events.push({ type: 'cantAfford', side: cmd.side, unit: cmd.unit });
         break;
@@ -102,7 +124,7 @@ function applyCommand(state: GameState, cmd: Command): void {
 }
 
 /** Towers and the Ancient shoot enemy units only. They stick to one target until it dies or leaves range. */
-function updateStructure(state: GameState, s: Structure, index: EntityIndex): void {
+function updateStructure(state: GameState, s: Structure, index: EntityIndex, hits: Hit[]): void {
   const stats = STRUCTURES[s.kind];
   s.attackTimer = Math.max(0, s.attackTimer - DT);
 
@@ -112,7 +134,7 @@ function updateStructure(state: GameState, s: Structure, index: EntityIndex): vo
   s.targetId = target ? target.id : null;
 
   if (target && s.attackTimer === 0) {
-    dealDamage(state, target, stats.damage);
+    hits.push({ target, amount: stats.damage });
     s.attackTimer = stats.attackCooldown;
     state.events.push({ type: 'attack', side: s.side, ranged: true, fromX: s.x, fromY: s.y, toX: target.x, toY: target.y });
   }

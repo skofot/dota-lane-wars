@@ -398,3 +398,13 @@ button {
 #game-over button:hover {
   background: #4a3e2e;
 }
+
+.wave {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+#bottom-bar code {
+  color: var(--text);
+}

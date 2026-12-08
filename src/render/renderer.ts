@@ -6,8 +6,8 @@ import { LANES, type GameEvent, type GameState, type LaneId, type Side, type Str
 // Draws the game state. Reads the state, never changes it.
 
 export const SIDE_COLORS = [
-  { main: '#4fd16b', dark: '#1f5a2c', glow: 'rgba(79, 209, 107, 0.35)' }, // Light
-  { main: '#e0483e', dark: '#6a1f1a', glow: 'rgba(224, 72, 62, 0.35)' }, // Dark
+  { main: '#4fd16b', dark: '#1f5a2c', creep: '#2f8a45', glow: 'rgba(79, 209, 107, 0.35)' }, // Light
+  { main: '#e0483e', dark: '#6a1f1a', creep: '#93322b', glow: 'rgba(224, 72, 62, 0.35)' }, // Dark
 ] as const;
 
 /** How each unit type is drawn. Placeholder art: swap for sprites later. */
@@ -16,6 +16,7 @@ const UNIT_SHAPES: Record<UnitTypeId, 'circle' | 'triangle' | 'square' | 'diamon
   archer: 'triangle',
   knight: 'square',
   wolf: 'diamond',
+  creep: 'circle',
 };
 
 export interface RenderOptions {
@@ -236,7 +237,8 @@ export class Renderer {
     const { ctx } = this;
     const { x, y } = lerpPos(u, alpha);
     const r = u.radius;
-    ctx.fillStyle = SIDE_COLORS[u.side].main;
+    // Creeps use the darker team colour so bought units stand out.
+    ctx.fillStyle = u.type === 'creep' ? SIDE_COLORS[u.side].creep : SIDE_COLORS[u.side].main;
     ctx.strokeStyle = '#0b0b0b';
     ctx.lineWidth = 2;
     switch (UNIT_SHAPES[u.type]) {

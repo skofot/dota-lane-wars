@@ -1,5 +1,5 @@
-import { ECONOMY, UNIT_ORDER, UNITS, type UnitTypeId } from '../config';
-import { secondsToPayout } from '../sim/sim';
+import { ECONOMY, UNIT_ORDER, UNITS, type AiDifficulty, type UnitTypeId } from '../config';
+import { secondsToPayout, secondsToWave } from '../sim/sim';
 import { enemyOf, LANE_NAMES, LANES, type GameState, type LaneId, type Side, type Structure } from '../sim/types';
 
 // The HTML HUD around the map. Built once from config, then updated every frame.
@@ -17,6 +17,7 @@ export class Hud {
   private income = el('#income');
   private payoutBar = el('#payout-bar');
   private payoutText = el('#payout-text');
+  private waveText = el('#wave-text');
   private laneButtons: HTMLButtonElement[] = [];
   private unitCards = new Map<UnitTypeId, HTMLButtonElement>();
   /** One container of structure pips per side: [your side, enemy side]. */
@@ -24,7 +25,13 @@ export class Hud {
   /** Last HTML written per panel, so the DOM is only touched when something changed. */
   private lastStructureHtml = new Map<HTMLElement, string>();
 
-  constructor(private localSide: Side, callbacks: HudCallbacks) {
+  constructor(
+    private localSide: Side,
+    difficulty: AiDifficulty,
+    callbacks: HudCallbacks,
+  ) {
+    el('#difficulty').textContent = difficulty;
+
     const laneBox = el('#lanes');
     for (const lane of LANES) {
       const b = document.createElement('button');
@@ -61,6 +68,7 @@ export class Hud {
     const secs = secondsToPayout(state);
     this.payoutText.textContent = `${Math.ceil(secs)}s`;
     this.payoutBar.style.width = `${(1 - secs / ECONOMY.payoutInterval) * 100}%`;
+    this.waveText.textContent = `${Math.ceil(secondsToWave(state))}s`;
 
     this.laneButtons.forEach((b, lane) => b.classList.toggle('active', lane === selectedLane));
     for (const [id, card] of this.unitCards) card.classList.toggle('disabled', me.gold < UNITS[id].cost);

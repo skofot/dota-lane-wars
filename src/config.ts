@@ -28,9 +28,9 @@ export const ECONOMY = {
   payoutInterval: 10,
 };
 
-export type UnitTypeId = 'grunt' | 'archer' | 'knight' | 'wolf';
+export type UnitTypeId = 'grunt' | 'archer' | 'knight' | 'wolf' | 'creep';
 
-/** Order of units in the HUD; hotkeys 1-4 follow this order. */
+/** Units players can buy, in HUD order; hotkeys 1-4 follow this order. ('creep' only comes in waves.) */
 export const UNIT_ORDER: readonly UnitTypeId[] = ['grunt', 'archer', 'knight', 'wolf'];
 
 export interface UnitStats {
@@ -113,6 +113,29 @@ export const UNITS: Record<UnitTypeId, UnitStats> = {
     radius: 7,
     ranged: false,
   },
+  creep: {
+    name: 'Creep',
+    role: 'Free lane wave',
+    cost: 0,
+    incomeBonus: 0,
+    bounty: 2,
+    hp: 90,
+    damage: 9,
+    attackRange: 16,
+    attackCooldown: 1.0,
+    moveSpeed: 40,
+    radius: 7,
+    ranged: false,
+  },
+};
+
+export const CREEP_WAVES = {
+  /** Seconds between waves. Both sides get a wave on every lane at the same time. */
+  interval: 30,
+  /** Seconds until the first wave. */
+  firstWaveAt: 3,
+  /** Units in each lane's wave. */
+  composition: ['creep', 'creep', 'creep'] as UnitTypeId[],
 };
 
 export const COMBAT = {
@@ -140,4 +163,32 @@ export const STRUCTURES: {
   towerLanePositions: [0.36, 0.2], // [outer, inner]
   tower: { hp: 800, radius: 18, damage: 40, attackRange: 125, attackCooldown: 1.0 },
   ancient: { hp: 3000, radius: 34, damage: 15, attackRange: 140, attackCooldown: 1.2 },
+};
+
+export type AiDifficulty = 'easy' | 'normal' | 'hard';
+
+export interface AiLevel {
+  /** Seconds between AI decisions. Slower = more gold piles up unspent. */
+  thinkInterval: number;
+  /** Most units bought per decision. */
+  maxBuysPerThink: number;
+  /** Chance per decision to save up for the unit it wants instead of buying something cheaper. */
+  saveChance: number;
+  /** Chance a decision uses lane analysis; otherwise the lane is random. */
+  smartLaneChance: number;
+  /** How much the AI cares about defending lanes where it's losing (vs pushing weak enemy towers). */
+  defendWeight: number;
+  pushWeight: number;
+  /** Random noise added to each lane's score; higher = less predictable. */
+  laneNoise: number;
+}
+
+export const AI: { difficulty: AiDifficulty; levels: Record<AiDifficulty, AiLevel> } = {
+  /** Default difficulty. Override in the browser with ?ai=easy|normal|hard. */
+  difficulty: 'normal',
+  levels: {
+    easy: { thinkInterval: 4, maxBuysPerThink: 1, saveChance: 0.1, smartLaneChance: 0.4, defendWeight: 0.6, pushWeight: 0.4, laneNoise: 0.6 },
+    normal: { thinkInterval: 2, maxBuysPerThink: 2, saveChance: 0.3, smartLaneChance: 0.75, defendWeight: 1, pushWeight: 0.7, laneNoise: 0.35 },
+    hard: { thinkInterval: 1, maxBuysPerThink: 4, saveChance: 0.45, smartLaneChance: 0.95, defendWeight: 1.2, pushWeight: 1, laneNoise: 0.15 },
+  },
 };

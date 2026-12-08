@@ -1,12 +1,12 @@
 import { COMBAT, MAP, UNITS, type UnitTypeId } from '../config';
 import {
-  dealDamage,
   edgeDistance,
   isAlive,
   isVulnerable,
   nearestEnemyUnit,
   nearestVulnerableStructure,
   type EntityIndex,
+  type Hit,
 } from './combat';
 import { lanePath, OFFSET_DIR, pointAlongPath } from './map';
 import { randomRange } from './rng';
@@ -14,11 +14,14 @@ import type { Entity, GameState, LaneId, Side, Unit } from './types';
 
 // Unit behaviour: spawning, picking targets, walking the lane, fighting, and not stacking up.
 
-export function spawnUnit(state: GameState, side: Side, type: UnitTypeId, lane: LaneId): Unit {
+/**
+ * Spawns a unit at the edge of its base, a little way along the lane.
+ * `queuePosition` places units of the same wave one behind another instead of on one spot.
+ */
+export function spawnUnit(state: GameState, side: Side, type: UnitTypeId, lane: LaneId, queuePosition = 0): Unit {
   const stats = UNITS[type];
   const path = lanePath(side, lane);
-  // Spawn at the edge of the base, a little way along the lane.
-  const { point, nextWaypoint } = pointAlongPath(path, MAP.baseRadius * 0.6);
+  const { point, nextWaypoint } = pointAlongPath(path, MAP.baseRadius * 0.6 - queuePosition * stats.radius * 2.2);
   const offset = randomRange(state, -MAP.laneSpread, MAP.laneSpread);
   const x = point.x + OFFSET_DIR.x * offset;
   const y = point.y + OFFSET_DIR.y * offset;
@@ -45,28 +48,39 @@ export function spawnUnit(state: GameState, side: Side, type: UnitTypeId, lane: 
   return unit;
 }
 
-/** One tick of thinking and acting for a unit: fight if there's something to fight, otherwise walk. */
-export function updateUnit(state: GameState, u: Unit, index: EntityIndex, dt: number): void {
+/** What a unit decided to do this tick. */
+export type UnitPlan = { kind: 'walk' } | { kind: 'approach'; x: number; y: number; distance: number } | { kind: 'stay' };
+
+/**
+ * Phase 1 of a unit's tick: pick a target, and attack it if in range, otherwise plan a move.
+ * Every unit decides before any unit moves, so all decisions see the same start-of-tick
+ * positions and no side gets an edge from where its units are in the list.
+ */
+export function decideUnit(state: GameState, u: Unit, index: EntityIndex, hits: Hit[], dt: number): UnitPlan {
   const stats = UNITS[u.type];
   u.attackTimer = Math.max(0, u.attackTimer - dt);
 
   const target = chooseTarget(state, u, index);
   u.targetId = target ? target.id : null;
-
-  if (!target) {
-    walkLane(u, stats.moveSpeed * dt);
-    return;
-  }
+  if (!target) return { kind: 'walk' };
 
   const gap = edgeDistance(u, target);
   if (gap > stats.attackRange) {
     // Close in, stopping as soon as the target is in range.
-    moveToward(u, target.x, target.y, Math.min(stats.moveSpeed * dt, gap - stats.attackRange + 0.5));
-  } else if (u.attackTimer === 0) {
-    dealDamage(state, target, stats.damage);
+    return { kind: 'approach', x: target.x, y: target.y, distance: Math.min(stats.moveSpeed * dt, gap - stats.attackRange + 0.5) };
+  }
+  if (u.attackTimer === 0) {
+    hits.push({ target, amount: stats.damage });
     u.attackTimer = stats.attackCooldown;
     state.events.push({ type: 'attack', side: u.side, ranged: stats.ranged, fromX: u.x, fromY: u.y, toX: target.x, toY: target.y });
   }
+  return { kind: 'stay' };
+}
+
+/** Phase 2 of a unit's tick: carry out the planned move. */
+export function moveUnit(u: Unit, plan: UnitPlan, dt: number): void {
+  if (plan.kind === 'walk') walkLane(u, UNITS[u.type].moveSpeed * dt);
+  else if (plan.kind === 'approach') moveToward(u, plan.x, plan.y, plan.distance);
 }
 
 /**
@@ -121,10 +135,14 @@ function moveToward(u: Unit, tx: number, ty: number, distance: number): void {
 
 /**
  * Pushes overlapping units apart so crowds spread out instead of stacking on one point.
+ * All pushes are worked out first and applied together, so the result doesn't depend on list order.
  * Simple all-pairs check, fine for the unit counts in v1; swap in a spatial grid if it ever gets slow.
  * Units walk over structures (including their own towers, which stand on the lane).
  */
 export function separateUnits(units: Unit[]): void {
+  const pushX = new Float64Array(units.length);
+  const pushY = new Float64Array(units.length);
+
   for (let i = 0; i < units.length; i++) {
     const a = units[i];
     for (let j = i + 1; j < units.length; j++) {
@@ -137,15 +155,19 @@ export function separateUnits(units: Unit[]): void {
 
       if (dist === 0) {
         // Exactly on top of each other: pick a direction from the ids so the result is deterministic.
-        dx = (a.id % 2) * 2 - 1;
+        dx = a.id < b.id ? 1 : -1;
         dy = 0;
         dist = 1;
       }
       const push = overlap / 2;
-      a.x -= (dx / dist) * push;
-      a.y -= (dy / dist) * push;
-      b.x += (dx / dist) * push;
-      b.y += (dy / dist) * push;
+      pushX[i] -= (dx / dist) * push;
+      pushY[i] -= (dy / dist) * push;
+      pushX[j] += (dx / dist) * push;
+      pushY[j] += (dy / dist) * push;
     }
   }
+  units.forEach((u, i) => {
+    u.x += pushX[i];
+    u.y += pushY[i];
+  });
 }
