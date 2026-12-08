@@ -1,17 +1,23 @@
 import { HEROES, MAP, SIM, SPELLS, type HeroId, type SpellId } from '../config';
-import { drawUnitShape, polygon } from './unitShapes';
+import { drawUnitShape } from './unitShapes';
 import { drawTerrain } from './terrain';
+import { drawAncient, drawRubble, drawTower } from './structures';
 import { isVulnerable } from '../sim/combat';
 import { isHeroType } from '../sim/heroes';
 import { areaStats } from '../sim/spells';
-import { LANE_PATHS } from '../sim/map';
+import { LANE_PATHS, pathLength, pointAlongPath } from '../sim/map';
 import { type GameEvent, type GameState, type ActiveSpell, type AreaSource, type LaneId, type Side, type Vec, type Structure, type Unit } from '../sim/types';
 
 // Draws the game state. Reads the state, never changes it.
 
+/**
+ * Team colours. Light is blue and Dark is red, so both stand out on the green grass and brown roads.
+ * main: units and accents; light: highlights; dark: shading and building trim; creep: the free lane wave;
+ * glow: translucent tints. The HUD uses the same colours (--light / --dark in style.css).
+ */
 export const SIDE_COLORS = [
-  { main: '#4fd16b', dark: '#1f5a2c', creep: '#2f8a45', glow: 'rgba(79, 209, 107, 0.35)' }, // Light
-  { main: '#e0483e', dark: '#6a1f1a', creep: '#93322b', glow: 'rgba(224, 72, 62, 0.35)' }, // Dark
+  { main: '#3f9cf2', light: '#a8d8ff', dark: '#1d4e8c', creep: '#2f74c0', glow: 'rgba(63, 156, 242, 0.35)' }, // Light
+  { main: '#e8483b', light: '#ffb0a6', dark: '#7c2019', creep: '#b0352b', glow: 'rgba(232, 72, 59, 0.35)' }, // Dark
 ] as const;
 
 /** Each spell's own colour, used for its telegraph, aiming circle and impact. */
@@ -47,6 +53,10 @@ function buffColor(source: string, stun: boolean): string {
 
 /** Units are drawn this much larger than their collision radius, so they read at map scale. */
 const UNIT_DRAW_SCALE = 1.35;
+
+/** Lane-selection chevrons: distance apart and speed, in world units and world units per second. */
+const CHEVRON_SPACING = 46;
+const CHEVRON_SPEED = 40;
 
 
 export interface RenderOptions {
@@ -183,30 +193,45 @@ export class Renderer {
   private drawSelectedLane(side: Side, lane: LaneId): void {
     const { ctx } = this;
     const path = LANE_PATHS[side][lane];
-    const trace = () => {
-      ctx.beginPath();
-      path.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-    };
+    const c = SIDE_COLORS[side];
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // Faint tint over the whole lane.
-    ctx.strokeStyle = SIDE_COLORS[side].glow;
-    ctx.globalAlpha = 0.35;
-    ctx.lineWidth = MAP.laneWidth;
-    trace();
+    // Faint tint over the whole road.
+    ctx.strokeStyle = c.glow;
+    ctx.globalAlpha = 0.18;
+    ctx.lineWidth = MAP.laneWidth - 10;
+    ctx.beginPath();
+    path.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
     ctx.stroke();
+    ctx.globalAlpha = 0.9;
 
-    // Bright dashes marching toward the enemy base.
-    ctx.globalAlpha = 0.8;
-    ctx.strokeStyle = SIDE_COLORS[side].main;
-    ctx.lineWidth = 4;
-    ctx.lineCap = 'butt';
-    ctx.setLineDash([16, 18]);
-    ctx.lineDashOffset = -performance.now() / 25;
-    trace();
-    ctx.stroke();
+    // Chevrons marching toward the enemy base, kept clear of both plazas.
+    const len = pathLength(path);
+    const shift = ((performance.now() / 1000) * CHEVRON_SPEED) % CHEVRON_SPACING;
+    for (let d = shift + MAP.baseRadius * 0.8; d < len - MAP.baseRadius * 0.8; d += CHEVRON_SPACING) {
+      const { point, nextWaypoint } = pointAlongPath(path, d);
+      const from = path[nextWaypoint - 1];
+      const to = path[nextWaypoint];
+      const angle = Math.atan2(to.y - from.y, to.x - from.x);
+      ctx.save();
+      ctx.translate(point.x, point.y);
+      ctx.rotate(angle);
+      for (const [width, color] of [
+        [7, '#141414'],
+        [3.5, c.light],
+      ] as const) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        ctx.moveTo(-5, -8);
+        ctx.lineTo(4, 0);
+        ctx.lineTo(-5, 8);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     ctx.restore();
   }
 
@@ -215,52 +240,30 @@ export class Renderer {
     const c = SIDE_COLORS[s.side];
 
     if (!s.alive) {
-      // Rubble.
-      ctx.fillStyle = '#2b2925';
-      ctx.strokeStyle = '#0b0b0b';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      polygon(ctx, s.x, s.y, s.radius * 0.8, 5, 0.4);
-      ctx.fill();
-      ctx.stroke();
+      drawRubble(ctx, s.x, s.y, s.radius, c);
       return;
     }
 
     if (!vulnerable) {
-      // Shield: can't be attacked yet.
-      ctx.strokeStyle = 'rgba(180, 200, 255, 0.35)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, s.radius + 7, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      // Shield: can't be attacked yet. A dark line under a white one, so it reads on grass and stone.
+      ctx.save();
+      ctx.setLineDash([5, 5]);
+      ctx.lineDashOffset = -performance.now() / 120;
+      for (const [width, color] of [
+        [4, 'rgba(20, 30, 50, 0.45)'],
+        [2, 'rgba(235, 245, 255, 0.9)'],
+      ] as const) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.radius + 9, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = '#0b0b0b';
-    ctx.fillStyle = c.dark;
-
-    if (s.kind === 'ancient') {
-      // Octagon with a bright core.
-      ctx.beginPath();
-      polygon(ctx, s.x, s.y, s.radius, 8, Math.PI / 8);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = c.main;
-      ctx.beginPath();
-      polygon(ctx, s.x, s.y, s.radius * 0.45, 4, 0);
-      ctx.fill();
-    } else {
-      // Square tower with a coloured top.
-      const r = s.radius;
-      ctx.fillRect(s.x - r, s.y - r, r * 2, r * 2);
-      ctx.strokeRect(s.x - r, s.y - r, r * 2, r * 2);
-      ctx.fillStyle = c.main;
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, r * 0.45, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    if (s.kind === 'ancient') drawAncient(ctx, s.x, s.y, s.radius, c);
+    else drawTower(ctx, s.x, s.y, s.radius, c);
   }
 
   private drawUnit(u: Unit, alpha: number): void {
@@ -275,6 +278,8 @@ export class Renderer {
       heading: heading(u),
       // Creeps use the darker team colour so bought units stand out.
       fill: u.type === 'creep' ? SIDE_COLORS[u.side].creep : SIDE_COLORS[u.side].main,
+      light: u.type === 'creep' ? undefined : SIDE_COLORS[u.side].light,
+      shadow: true,
     });
   }
 

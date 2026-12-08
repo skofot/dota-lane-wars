@@ -95,7 +95,7 @@ export class HeroPick {
         ${ability('Lv 3', h.abilities.active)}
         ${ability('Lv 6', h.abilities.ultimate)}
       </ul>`;
-    drawIcon(card.querySelector('canvas')!, id, 44, 13, SIDE_COLORS[0].main);
+    drawIcon(card.querySelector('canvas')!, id, 44, 13, SIDE_COLORS[0].main, SIDE_COLORS[0].light);
     card.addEventListener('click', () => this.pick(id));
     return card;
   }

@@ -104,7 +104,7 @@ export class Hud {
           <div class="unit-top"><kbd>${i + 1}</kbd><canvas class="unit-icon"></canvas><span class="unit-name">${u.name}</span></div>
           <div class="unit-role">${u.description}</div>
           <div class="unit-price"><span class="cost">${u.cost}g</span><span class="bonus">+${u.incomeBonus} income</span></div>`;
-        drawIcon(card.querySelector('canvas')!, id, 22, 6, SIDE_COLORS[this.localSide].main);
+        drawIcon(card.querySelector('canvas')!, id, 22, 6, SIDE_COLORS[this.localSide].main, SIDE_COLORS[this.localSide].light);
         card.addEventListener('click', () => callbacks.onBuy(id));
         keepFocusOnGame(card);
         unitBox.append(card);

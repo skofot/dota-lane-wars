@@ -8,8 +8,10 @@
   --text: #d8d2c4;
   --muted: #8a8478;
   --gold: #ffd34d;
-  --light: #4fd16b;
-  --dark: #e0483e;
+  --light: #3f9cf2;
+  /* Good news (income bonus), independent of team colour. */
+  --good: #4fd16b;
+  --dark: #e8483b;
 }
 
 html,
@@ -161,9 +163,9 @@ button {
 
 .lane-btn.active {
   color: #fff;
-  background: #1f3a26;
+  background: #1d3150;
   border-color: var(--light);
-  box-shadow: 0 0 10px rgba(79, 209, 107, 0.4);
+  box-shadow: 0 0 10px rgba(63, 156, 242, 0.45);
 }
 
 #structures {
@@ -386,7 +388,7 @@ button {
 }
 
 .unit-price .bonus {
-  color: var(--light);
+  color: var(--good);
 }
 
 /* Unit icons are small canvases drawn with the map's unit shapes (see hud.ts drawIcon). */

@@ -87,7 +87,7 @@ export class HeroPanel {
     this.heroId = id;
     const h = HEROES[id];
     this.name.textContent = h.name;
-    drawIcon(this.portrait, id, 40, 12, SIDE_COLORS[this.localSide].main);
+    drawIcon(this.portrait, id, 40, 12, SIDE_COLORS[this.localSide].main, SIDE_COLORS[this.localSide].light);
     for (const a of ATTRIBUTES) this.attrs.get(a)!.classList.toggle('primary', a === h.primary);
     for (const slot of SLOTS) {
       const { tile, glyph } = this.abilities.get(slot)!;
@@ -154,7 +154,7 @@ export class EnemyHeroBadge {
   }
 
   setHero(id: HeroId): void {
-    drawIcon(this.portrait, id, 26, 7.5, SIDE_COLORS[this.side].main);
+    drawIcon(this.portrait, id, 26, 7.5, SIDE_COLORS[this.side].main, SIDE_COLORS[this.side].light);
     this.portrait.title = HEROES[id].name;
   }
 
